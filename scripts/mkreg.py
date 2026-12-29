@@ -84,6 +84,8 @@ for s in ('SarAgentSvc','DisplayProxySvc','AudioEnhancemSvc','CamOriSvc1','NcsdP
     c=kid(B,S,s)
     if c is not None: v=vals(B,c); v[next((k for k in v if k.lower()=='start'),'Start')]=(4,struct.pack('<I',4)); setv(B,c,v); off.append(s)
 print('services disabled',off)
+# The Lumia USB configuration waits for the Nokia Care interface (NCSd), whose service is off: without this, USB never connects
+c=at(B,'ControlSet001\\Control\\USBFN'); v=vals(B,c); assert v.pop('CurrentConfiguration',None); setv(B,c,v)
 q=at(A,'ControlSet001\\QCCameraTuningData')
 copy(A,q,B,at(B,'ControlSet001'),'QCCameraTuningData')
 B.commit(None)

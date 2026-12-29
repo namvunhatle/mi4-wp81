@@ -23,6 +23,8 @@ These points were checked on the ROM files before anything was flashed:
 
 The bootloader (SBL1, UEFI), TrustZone, RPM, PLAT, modem and PERSIST partitions are never written.
 
+**The Nokia USB configuration is removed.** The Lumia registry selects a USB configuration with an extra interface for Nokia Care. Its service is off in this build, and with that configuration the computer never saw the phone. After removing the `CurrentConfiguration` value from `Control\USBFN`, as in the Mi 4 ROM, USB connected on the next start.
+
 **Battery data matters.** The UEFI reads `BATTERY.PROVISION` from EFIESP to charge the phone. The Lumia file describes a Nokia battery, so the build replaces it and stops if the copy differs.
 
 ## Steps
