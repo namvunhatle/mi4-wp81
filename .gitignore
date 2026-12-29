@@ -1,0 +1,10 @@
+work*/
+backup/
+*.ffu
+*.FFU
+*.img
+*.bin
+*.mbn
+*.ntfs
+*.fat
+__pycache__/
