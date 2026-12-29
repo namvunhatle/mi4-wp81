@@ -27,6 +27,7 @@ This repository holds the scripts that build the image on your own Linux compute
 | Sound, camera, sensors, Bluetooth | Reported working in general use; no detailed test of each yet |
 | Mobile network, calls | Not confirmed yet |
 | USB connection to a computer | Works: the computer sees the phone and its folders over MTP |
+| Interop unlock (optional build) | The image starts on the phone. Installing an unsigned app has not succeeded yet, so the unlock is not proven |
 
 The Windows Phone 8.1 Store is closed, so do not expect to install Store apps.
 
@@ -64,6 +65,21 @@ What made it possible, and every change to the image: [docs/how-it-works.md](doc
 The result is in `work/flash/`. The build needs no root access and does not touch the phone. It stops if a file, driver signature or registry entry does not check out.
 
 Then copy `prog_emmc_firehose_8974.mbn` from the Mi 4 Windows 10 Mobile package to `work/flash/`.
+
+### Optional: interop unlock
+
+This variant writes the developer and interop unlock settings into the system registry, so no unlock app is needed on the phone. The settings come from two `.reg` files of [XaploadUnlocker](https://github.com/fadilfadz01/XaploadUnlocker). That project has no license file, so they are not copied here:
+
+```sh
+git clone https://github.com/fadilfadz01/XaploadUnlocker
+UNLOCK="XaploadUnlocker/Xapload Unlocker/Registry" ./build.sh path/to/mi4.FFU path/to/lumia930.ffu work-unlock
+```
+
+Copy `prog_emmc_firehose_8974.mbn` to `work-unlock/flash/`, then add the folder name to the flash commands: `./flash.sh flash work-unlock`.
+
+- The unlock turns off app signature and license checks in the registry and opens system capabilities to third-party apps. Only install apps you trust.
+- Opening a `.xap` in Internet Explorer fails: the phone treats it as a company app.
+- A factory reset may remove the unlock. Flash again if that happens.
 
 ## Flash
 

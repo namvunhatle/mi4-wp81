@@ -27,6 +27,8 @@ The bootloader (SBL1, UEFI), TrustZone, RPM, PLAT, modem and PERSIST partitions 
 
 **Battery data matters.** The UEFI reads `BATTERY.PROVISION` from EFIESP to charge the phone. The Lumia file describes a Nokia battery, so the build replaces it and stops if the copy differs.
 
+**The interop unlock is optional.** With `UNLOCK` set, `unlock.py` changes 569 values in the `SOFTWARE` and `SYSTEM` hives. Capability rules keep their existing classes and gain the third-party class. The `Debugger` values of the original files are skipped, because they would make Silverlight apps wait for a debugger. Not every value is known to have an effect: a search of the 8.1 `System32` files found the names `DeveloperUnlockState` and `MaxUnsignedApp`, but not `EnableAppSignatureCheck` or `CI_DEVELOPERMODE`.
+
 ## Steps
 
 ```mermaid
@@ -45,10 +47,12 @@ flowchart TD
 | `rntfs.py`, `extract.py`, `hv.py`, `catalog.py` | Readers for NTFS, registry hives and catalogs |
 | `owner.py` | Match each Mi 4 file to its package |
 | `mkreg.py`, `mkmain.py`, `mkflash.py` | Build the registry, system partition and flash image |
+| `unlock.py` | Optional: add the developer and interop unlock |
 | `fsdeep.py`, `cmpfiles.py`, `regcheck.py` | Check the result |
 
 ## Known gaps
 
 - New files get an "Everyone: full control" permission, because ntfs-3g could not read the permission table of these volumes. Replaced files keep their original permission.
 - The IMS (VoLTE), RCS and Xiaomi vibrate-key services of the Mi 4 ROM are left out.
+- The unlock is not written to `Windows\Packages\RegistryFiles`, so a factory reset may remove it.
 - Nokia services that depend on Nokia hardware are removed or turned off.
