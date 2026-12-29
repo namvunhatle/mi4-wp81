@@ -23,8 +23,10 @@ This repository holds the scripts that build the image on your own Linux compute
 | Display at 1080x1920 | Works |
 | Touch | Works in setup and menus |
 | Battery | Level and charging icon show; accuracy and charging speed not checked yet |
-| Wi-Fi, mobile network, calls | Not checked yet |
-| Sound, camera, sensors, Bluetooth | Not checked yet |
+| Wi-Fi | Works |
+| Sound, camera, sensors, Bluetooth | Reported working in general use; no detailed test of each yet |
+| Mobile network, calls | Not confirmed yet |
+| USB data connection to a computer | Not working yet: the computer does not see the phone. Charging and EDL mode are not affected |
 
 The Windows Phone 8.1 Store is closed, so do not expect to install Store apps.
 
