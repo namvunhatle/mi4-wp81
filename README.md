@@ -2,7 +2,13 @@
 
 Windows Phone 8.1 (Update 1, OS build 8.10.14219) running on a real Xiaomi Mi 4 LTE. Microsoft never released it for this phone: Xiaomi and Microsoft only shipped Windows 10 Mobile.
 
-<!-- PHOTOS -->
+| Start screen | About |
+|---|---|
+| <img src="docs/images/start.jpg" width="420" alt="White Xiaomi Mi 4 showing the Windows Phone 8.1 Start screen with live tiles in Vietnamese"> | <img src="docs/images/about.jpg" width="420" alt="About page on the Mi 4: OS version 8.10.14219.341, SoC version 8974, resolution 1080x1920"> |
+| **Settings** | **More information** |
+| <img src="docs/images/settings.jpg" width="420" alt="Windows Phone 8.1 system settings list on the Mi 4"> | <img src="docs/images/more-info.jpg" width="420" alt="More information page on the Mi 4: Lumia Denim, 2 GB RAM, RM-1045"> |
+
+*Photos of the real phone, with the interface in Vietnamese. The IMEI and MAC address are covered. The phone calls itself a Lumia 930 because the system comes from that ROM.*
 
 This repository holds the scripts that build the image on your own Linux computer from two ROMs that you supply. It holds no ROM, driver or firmware files.
 
@@ -13,10 +19,12 @@ This repository holds the scripts that build the image on your own Linux compute
 
 | Part | State |
 |---|---|
-| Boot, display, first setup screen | Works |
-| Touch, Wi-Fi, mobile network, calls | Not checked yet |
+| Boot, first setup, Start screen, Settings | Works |
+| Display at 1080x1920 | Works |
+| Touch | Works in setup and menus |
+| Battery | Level and charging icon show; accuracy and charging speed not checked yet |
+| Wi-Fi, mobile network, calls | Not checked yet |
 | Sound, camera, sensors, Bluetooth | Not checked yet |
-| Battery level and charging | Not checked yet |
 
 The Windows Phone 8.1 Store is closed, so do not expect to install Store apps.
 
