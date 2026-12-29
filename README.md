@@ -26,7 +26,7 @@ This repository holds the scripts that build the image on your own Linux compute
 | Wi-Fi | Works |
 | Sound, camera, sensors, Bluetooth | Reported working in general use; no detailed test of each yet |
 | Mobile network, calls | Not confirmed yet |
-| USB data connection to a computer | Not working yet: the computer does not see the phone. Charging and EDL mode are not affected |
+| USB connection to a computer | Works: the computer sees the phone and its folders over MTP |
 
 The Windows Phone 8.1 Store is closed, so do not expect to install Store apps.
 
