@@ -34,5 +34,12 @@ cr=[d for d,_,f in os.walk(A+'/Windows') if d.lower().endswith('{f750e6c3-38ee-1
 for f in os.listdir(cr):
     if not f.lower().startswith('microsoft'): put(cr[len(A):]+'/'+f); c+=1
 print('Mi 4 catalogs',c)
+from camera import profiles
+for name, data in profiles().items():
+    with open(rs(B, name), 'r+b') as target:
+        if len(target.read()) != len(data):
+            raise ValueError(name)
+        target.seek(0)
+        target.write(data)
 for h in('system','software'): put('/windows/system32/config/'+h,'hybrid/'+h)
 os.sync()

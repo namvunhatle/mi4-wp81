@@ -24,10 +24,10 @@ This repository holds the scripts that build the image on your own Linux compute
 | Touch | Works in setup and menus |
 | Battery | Level and charging icon show; accuracy and charging speed not checked yet |
 | Wi-Fi | Works |
-| Sound, camera, sensors, Bluetooth | Reported working in general use; no detailed test of each yet |
+| Sound, sensors, Bluetooth | Reported working in general use; no detailed test of each yet |
 | Mobile network, calls | Not confirmed yet |
 | USB connection to a computer | Works: the computer sees the phone and its folders over MTP |
-| Interop unlock (optional build) | The image starts on the phone. Installing an unsigned app has not succeeded yet, so the unlock is not proven |
+| Interop unlock (optional build) | USB installation and updates of XAPs worked. A locally built app with `ID_CAP_PUBLIC_FOLDER_FULL` listed files in Downloads. Other restricted capabilities remain untested. |
 
 The Windows Phone 8.1 Store is closed, so do not expect to install Store apps.
 
@@ -77,9 +77,25 @@ UNLOCK="XaploadUnlocker/Xapload Unlocker/Registry" ./build.sh path/to/mi4.FFU pa
 
 Copy `prog_emmc_firehose_8974.mbn` to `work-unlock/flash/`, then add the folder name to the flash commands: `./flash.sh flash work-unlock`.
 
-- The unlock turns off app signature and license checks in the registry and opens system capabilities to third-party apps. Only install apps you trust.
+- The registry changes grant third-party apps access to additional capabilities. Only install apps you trust. The effect of individual signature and license settings is unconfirmed.
 - Opening a `.xap` in Internet Explorer fails: the phone treats it as a company app.
 - A factory reset may remove the unlock. Flash again if that happens.
+
+### Camera on the Mi 4
+
+The built-in Camera opened and saved a JPEG on the test phone after replacing the Lumia 930 still sizes with modes listed in the Mi 4 ROM. The build checks 59 localized profiles. English and Vietnamese were installed on the phone. Rear photos use 1280×720 or 2592×1944, front photos use 1280×720 or 640×480.
+
+The build clears the Camera blacklist flag. On an already provisioned phone, clearing the flag alone did not restore the app list entry. The optional [Camera Mi 4 launcher](camera-launcher) opens the system camera by its task URI. It needs the interop build for `ID_CAP_SHELL_LAUNCH_SESSION`. On the test device the shell accepted the launch request. The launcher leaves the default camera selection alone.
+
+To build the XAP with a prepared Megler WP8.1 ARM toolchain, run the following from this repository. The Megler checkout needs its local `app/Wp81Core/local.mk`, SDK overlay and import libraries.
+
+```sh
+make -C ../megler-w10m -f "$PWD/camera-launcher/camera.mk" camera
+```
+
+Install `camera-launcher/CameraMi4.xap` over USB. Lumia Camera 5.0.2.49 separately reported two access violations in `nokia_mft_zero.dll` at offset `0x7561`. The system Camera fix has only been verified with the built-in app.
+
+Keep `HKLM\SOFTWARE\OEM\Nokia\Camera\Barc\IsEnabled` at 1. With this flag set to 0, Lumia Camera 5.0.2.49 on the Mi 4 displayed a Lumia Denim update prompt and blocked startup. Occasional crashes during capture or saving with the original setting remain under investigation.
 
 ## Flash
 

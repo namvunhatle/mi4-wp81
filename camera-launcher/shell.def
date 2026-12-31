@@ -1,0 +1,3 @@
+LIBRARY shellchromeapi.dll
+EXPORTS
+    Shell_LaunchSessionByUri

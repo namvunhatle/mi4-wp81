@@ -93,4 +93,7 @@ B.commit(None)
 X,Y=op('t10'+C+'software'),op('hybrid/software',True); W='Microsoft\\Windows NT\\CurrentVersion\\WUDF\\Services'
 for s in ('AlsPrxAlphamon','GyrKarma','NokiaActivity','NokiaGesture','NokiaStep'): Y.node_delete_child(kid(Y,at(Y,W),s))
 for s in ('AccLSM330','AKM8963','AlsPrxTMD27723','GyroLsm330','MagAKM8963','QNFC','qcSensors'): copy(X,at(X,W+'\\'+s),Y,at(Y,W),s)
+blacklist = at(Y, r'Microsoft\PackageManager\Blacklist')
+camera_id = '{5B04B775-356B-4AA0-AAF8-6491FFEA5631}'
+Y.node_set_value(blacklist, {'key': camera_id, 't': 4, 'value': bytes(4)})
 Y.commit(None); print('done')

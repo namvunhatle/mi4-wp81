@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Deployment xmlns="http://schemas.microsoft.com/windowsphone/2012/deployment" AppPlatformVersion="8.0">
+  <DefaultLanguage xmlns="" code="en-US" />
+  <App xmlns="" Title="Camera Mi 4" RuntimeType="Modern Native" Version="0.2.0.1" Description="Camera Mi 4" HubType="0" ProductID="{31696d34-d7e8-46aa-93c1-085f442de921}" Genre="apps.normal" IsBeta="false" Author="Mi4WP81" Publisher="Mi4WP81" PublisherID="{5b0f3c1e-6d0a-4d0f-9a53-0d1d7a7c8102}">
+    <IconPath IsRelative="true" IsResource="false">Assets\StoreLogo.png</IconPath>
+    <Capabilities>
+      <Capability Name="ID_CAP_SHELL_LAUNCH_SESSION" />
+    </Capabilities>
+    <Tasks>
+      <DefaultTask Name="_default" ImagePath="Camera.exe" ImageParams="" />
+    </Tasks>
+    <Tokens>
+      <PrimaryToken TokenID="CameraToken" TaskName="_default">
+        <TemplateFlip>
+          <SmallImageURI IsRelative="true" IsResource="false">Assets\Square150x150Logo.png</SmallImageURI>
+          <Count>0</Count>
+          <BackgroundImageURI IsRelative="true" IsResource="false">Assets\Square150x150Logo.png</BackgroundImageURI>
+          <Title>Camera Mi 4</Title>
+        </TemplateFlip>
+      </PrimaryToken>
+    </Tokens>
+    <ScreenResolutions>
+      <ScreenResolution Name="ID_RESOLUTION_WVGA" />
+      <ScreenResolution Name="ID_RESOLUTION_WXGA" />
+      <ScreenResolution Name="ID_RESOLUTION_HD720P" />
+    </ScreenResolutions>
+  </App>
+</Deployment>
