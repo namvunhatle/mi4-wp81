@@ -9,6 +9,12 @@ Work on `port/wp80-gdr3` from WP8.1 baseline `791af83`. Target the same 16 GB
 Keep the WP8.0 kernel, loader and userland together. A WP8.1 kernel with an
 older shell would be a different project.
 
+**Implementation status — import check only.** The phase 2 import comparison
+is implemented in `compare_drivers.py`, with usage, column semantics and
+limitations in [ANALYZER.md](ANALYZER.md). It currently covers synthetic
+fixtures; real-firmware validation, registry, KMDF and catalog checks remain
+open.
+
 ## 1. Identify the inputs
 
 Use the ignored `work-wp80/` directory at the repository root. From a fresh checkout
