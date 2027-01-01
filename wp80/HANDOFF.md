@@ -7,32 +7,42 @@ kernel and userland together. Preserve the working WP8.1 path on `main`.
 **Current checkpoint.** Commit `e883f1c` implemented the offline PE import
 comparison (11 synthetic tests). Commit `f2e02a2` implemented the read-only
 input inventory and reproducible extraction workflow in
-[WORKFLOW.md](WORKFLOW.md); all 34 WP8.0 synthetic tests pass. No FFUs were
-present in the workspace: `work-wp80/inputs` is empty, so every real input
-remains missing/unverified. Real compatibility, boot and hardware remain
-unverified. There is no WP8.0 image. The root build and flash scripts are
-WP8.1 only.
+[WORKFLOW.md](WORKFLOW.md). Commit `9b22cb8` implemented the offline evidence
+readers and report in [EVIDENCE.md](EVIDENCE.md); all 50 WP8.0 synthetic tests
+pass. No FFUs were present in the workspace: `work-wp80/inputs` is empty, so
+every real input remains missing/unverified and local
+`work-wp80/reports/inputs.json` / `extractions.json` record all four profiles
+missing. Real compatibility, boot and hardware remain unverified. There is no
+WP8.0 image. The root build and flash scripts are WP8.1 only.
 
-Milestone 1 commands now runnable:
+Milestone 1/2 commands now runnable:
 
 ```sh
 python3 wp80/input_inventory.py --inputs work-wp80/inputs --reports work-wp80/reports
 python3 wp80/extract_inputs.py --inputs work-wp80/inputs --work work-wp80 --reports work-wp80/reports
+python3 wp80/compare_drivers.py --mi4 work-wp80/t10 --wp81 work-wp80/t81 \
+  --wp80 work-wp80/t80 --out work-wp80/reports/drivers.csv
+python3 wp80/evidence_report.py --mi4 work-wp80/t10 --wp81 work-wp80/t81 \
+  --wp80 work-wp80/t80 --out work-wp80/reports/evidence.json
 python3 -m unittest discover -s wp80/tests
 ```
 
-The inventory records SHA-1/SHA-256/size, checks the pinned Mi 4/Lumia 930
-SHA-1 references, probes FFU/GPT geometry and required MainOS/Data/EFIESP
-partitions, and records Icon/Lumia 1520 provenance. Extraction validates
-OS build from extracted SOFTWARE metadata (rejects 8.1/older 8.0 for GDR3
-profiles), stages atomically, refuses stale trees and writes local manifests
-under `work-wp80/reports/`.
+Completed offline readers: catalog hash evidence (explicitly not signature
+verification), driver/HAL/boot-DLL inventory, kernel-only vs full import
+control, active-control-set/service/dependency/boot-order/DriverDatabase/
+device-ID comparison, KMDF framework version evidence, catalog coverage and
+optional ACPI table/device comparison. [COMPATIBILITY.md](COMPATIBILITY.md)
+is the sanitized decision record and is explicitly **BLOCKED** pending real
+FFUs; no fabricated results, counts or package choices are recorded.
 
-**Next deliverable.** Continue fixture-based work through the evidence checks
-below (ownership/catalog hash evidence, registry/DriverDatabase/service/boot
-dependencies, KMDF/framework versions and trust). If real ROMs arrive, run the
-inventory/extraction commands first and reconcile the documented 69-driver
-WP8.1 control without hard-coding counts. Do not rebuild the import analyzer.
+**Next deliverable.** Continue feasible phase 3 offline guard tooling (write
+range/protected-partition guard, GPT/both-copy validation, battery
+provisioning byte comparison and WP8.0 build preflight under a separate output
+directory) with synthetic tests. Real image assembly remains blocked until
+validated Mi 4/WP8.1/WP8.0 trees exist and the compatibility decision is
+reviewed. If real ROMs arrive, run the inventory/extraction commands first and
+reconcile the documented 69-driver WP8.1 control without hard-coding counts.
+Do not rebuild the import analyzer.
 
 ## 0. Resume safely
 
