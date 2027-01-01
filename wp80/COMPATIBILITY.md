@@ -90,5 +90,8 @@ is reviewed. In particular, unresolved questions are:
    control and per-device blockers, distinguishing missing symbols, unavailable
    providers and unexamined dependencies.
 5. Only after boot-critical dependencies are explained may phase 3 offline
-   image assembly be evaluated. No physical device write or flash is
-   authorized by this document.
+   image assembly be evaluated. The separate `wp80/build_preflight.py`
+   entry point, [write guard](BUILD_GUARDS.md) and battery provisioning check
+   are ready to validate proposed inputs/plans; they never assemble or flash
+   an image. No physical device write or flash is authorized by this
+   document.

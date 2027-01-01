@@ -27,6 +27,8 @@ device backups and raw logs out of Git. The inventory and extraction workflow
 is documented in [WORKFLOW.md](WORKFLOW.md) (`work-wp80/inputs` is currently
 empty, so the real-input checkboxes below remain open).
 
+- [x] Implement read-only inventory/extraction workflow with synthetic tests in `f2e02a2`.
+
 | Input in work-wp80/inputs | Purpose | Acceptance check |
 |---|---|---|
 | mi4.ffu | Mi 4 hardware packages and firmware reference | W10M 10586.63, match the root README hash |
@@ -46,6 +48,8 @@ This establishes a candidate platform. Mi 4 driver compatibility remains unknown
 ## 2. Decide whether a native boot is plausible
 
 - [x] Implement the read-only import comparison and synthetic tests in `e883f1c`.
+- [x] Implement offline ownership/control/boot-dependency/KMDF/catalog/ACPI
+      evidence readers and synthetic tests in `9b22cb8`.
 - [ ] Validate the three extracted MainOS trees and run the [analyzer](ANALYZER.md).
       It writes one row per driver to `work-wp80/reports/drivers.csv` with these fields.
 
@@ -70,11 +74,17 @@ Passing static checks alone cannot establish that a driver works on hardware.
 The evidence readers and reproduction commands are in
 [EVIDENCE.md](EVIDENCE.md); the current sanitized decision record is
 [COMPATIBILITY.md](COMPATIBILITY.md) and is blocked pending real inputs.
+Phase 3 offline guard tooling (separate preflight entry point, GPT/write-range
+guard and battery provisioning byte check) is documented in
+[BUILD_GUARDS.md](BUILD_GUARDS.md); real image assembly remains blocked.
 
 ## 3. Assemble and validate offline
 
-- [ ] Add a separate WP8.0 build entry point with verified inputs and its own
-      output directory. Leave the WP8.1 hash checks and default build intact.
+- [x] Add separate WP8.0 preflight/guard tooling with its own output directory
+      and synthetic tests ([BUILD_GUARDS.md](BUILD_GUARDS.md)); image assembly
+      itself remains blocked pending validated real trees.
+- [ ] Complete the separate WP8.0 build entry point once verified inputs and
+      compatibility evidence exist; leave WP8.1 hash checks/default build intact.
 - [ ] Review mkreg.py and mkmain.py against the donor's actual registry layout
       and package ownership. Merge only selected packages with their catalogs.
       Defer camera profiles, optional unlock settings and other WP8.1 tweaks.
