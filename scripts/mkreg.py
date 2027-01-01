@@ -1,5 +1,5 @@
 # mkreg.py: hybrid SYSTEM/SOFTWARE hives = WP8.1, minus the Lumia OEM driver packages, plus the Mi 4 ones -> hybrid/{system,software}
-import hivex,shutil,struct,sys
+import hivex,os,shutil,struct,sys
 C='/windows/system32/config/'
 def op(p,w=False): return hivex.Hivex(p,write=w)
 shutil.copy('t81'+C+'system','hybrid/system'); shutil.copy('t81'+C+'software','hybrid/software')
@@ -88,6 +88,17 @@ print('services disabled',off)
 c=at(B,'ControlSet001\\Control\\USBFN'); v=vals(B,c); assert v.pop('CurrentConfiguration',None); setv(B,c,v)
 q=at(A,'ControlSet001\\QCCameraTuningData')
 copy(A,q,B,at(B,'ControlSet001'),'QCCameraTuningData')
+mi4_fhd = os.environ.get('MI4_FHD') == '1'
+if mi4_fhd:
+    for path, names in [
+        (r'Touch\Buttons', ('Duration', 'Intensity')),
+        (r'Touch\Buttons\Backlight', ('LedCount', 'LedIndexList', 'InactivityTimeout')),
+    ]:
+        donor = vals(A, at(A, path))
+        target = at(B, path)
+        for name in names:
+            kind, data = donor[name]
+            B.node_set_value(target, {'key': name, 't': kind, 'value': data})
 B.commit(None)
 # 4. SOFTWARE: UMDF driver registration
 X,Y=op('t10'+C+'software'),op('hybrid/software',True); W='Microsoft\\Windows NT\\CurrentVersion\\WUDF\\Services'
@@ -96,4 +107,9 @@ for s in ('AccLSM330','AKM8963','AlsPrxTMD27723','GyroLsm330','MagAKM8963','QNFC
 blacklist = at(Y, r'Microsoft\PackageManager\Blacklist')
 camera_id = '{5B04B775-356B-4AA0-AAF8-6491FFEA5631}'
 Y.node_set_value(blacklist, {'key': camera_id, 't': 4, 'value': bytes(4)})
+if mi4_fhd:
+    display = at(Y, r'QCOM\Drivers\DxKMD\Miniport\DISPLAY')
+    settings = vals(Y, display)
+    settings['BackupD1CoreScale'] = settings.pop('EngineD1CoreScale')
+    setv(Y, display, settings)
 Y.commit(None); print('done')

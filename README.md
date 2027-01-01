@@ -17,10 +17,13 @@ This repository holds the scripts that build the image on your own Linux compute
 
 ## Status
 
+See the [v0.2.0 changelog](CHANGELOG.md) for the Full HD settings, hardware checks and known limitations.
+
 | Part | State |
 |---|---|
 | Boot, first setup, Start screen, Settings | Works |
 | Display at 1080x1920 | Works |
+| Built-in Camera | Saved a JPEG on the Mi 4. The optional Camera Mi 4 XAP provides a launcher. |
 | Touch | Works in setup and menus |
 | Battery | Level and charging icon show; accuracy and charging speed not checked yet |
 | Wi-Fi | Works |
@@ -96,6 +99,10 @@ make -C ../megler-w10m -f "$PWD/camera-launcher/camera.mk" camera
 Install `camera-launcher/CameraMi4.xap` over USB. Lumia Camera 5.0.2.49 separately reported two access violations in `nokia_mft_zero.dll` at offset `0x7561`. The system Camera fix has only been verified with the built-in app.
 
 Keep `HKLM\SOFTWARE\OEM\Nokia\Camera\Barc\IsEnabled` at 1. With this flag set to 0, Lumia Camera 5.0.2.49 on the Mi 4 displayed a Lumia Denim update prompt and blocked startup. Occasional crashes during capture or saving with the original setting remain under investigation.
+
+### Experimental Full HD profile
+
+Prefix the build command with `MI4_FHD=1` to use the Mi 4 button vibration and backlight settings. The profile renames the Lumia display clock override `EngineD1CoreScale` to `BackupD1CoreScale` so the Qualcomm display driver can use its default. Both the display and touch area stay at 1080 × 1920. Frame rate, power consumption and touch latency need on-device measurements.
 
 ## Flash
 

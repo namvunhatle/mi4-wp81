@@ -2,6 +2,7 @@
 # ./build.sh <Mi 4 Windows 10 Mobile 10586.63 FFU> <Lumia 930 WP8.1 FFU> [work dir]
 # Builds work/flash/ from the two ROMs. No root needed. Does not touch the phone.
 # Environment: UNLOCK=<folder with the XaploadUnlocker .reg files> also builds in the interop unlock (see README)
+# MI4_FHD=1 selects the experimental Mi 4 button and display profile.
 set -euo pipefail
 [ $# -ge 2 ] || { sed -n 2,4p "$0"; exit 1; }
 W10=$(realpath "$1"); WP=$(realpath "$2"); S=$(dirname "$(realpath "$0")")/scripts; W=${3:-work}; U=${UNLOCK:+$(realpath "$UNLOCK")}
