@@ -1,6 +1,6 @@
 # Windows Phone 8.0 GDR3 on Xiaomi Mi 4 LTE
 
-**Status — planning only.** The first milestone is a written decision on whether
+**[Start with the agent handoff](HANDOFF.md).** The next decision is whether
 the Mi 4 boot drivers can run on a native WP8.0 kernel. No WP8.0 image exists yet.
 The root build and flash scripts still target [WP8.1](../README.md).
 
@@ -39,9 +39,9 @@ This establishes a candidate platform. Mi 4 driver compatibility remains unknown
 
 ## 2. Decide whether a native boot is plausible
 
-**First implementation task** — add a read-only driver comparison tool under
-`wp80/` that accepts three extracted MainOS trees. Write one row per driver
-to `work-wp80/reports/drivers.csv` with the following fields.
+- [x] Implement the read-only import comparison and synthetic tests in `e883f1c`.
+- [ ] Validate the three extracted MainOS trees and run the [analyzer](ANALYZER.md).
+      It writes one row per driver to `work-wp80/reports/drivers.csv` with these fields.
 
 ```
 driver,package,hardware_id,start_type,provider,missing_wp81,missing_wp80,kmdf_required,catalog,status,notes

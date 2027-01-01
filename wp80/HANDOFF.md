@@ -1,38 +1,142 @@
-# First assignment for the WP8.0 port
+# Agent handoff — native Windows Phone 8.0 GDR3 on Xiaomi Mi 4 LTE
 
-Work from the repository root on `port/wp80-gdr3`. Read the [plan](README.md)
-and [WP8.1 baseline](../docs/how-it-works.md). At handoff the plan is committed,
-the firmware directory is empty, and no WP8.0 compatibility results exist.
+**Start here.** Continue on `port/wp80-gdr3`. The target is the 16 GB
+`lte_ct` Mi 4 already running Windows firmware. Keep the GDR3 loader,
+kernel and userland together. Preserve the working WP8.1 path on `main`.
 
-## Implement the offline import comparison
+**Current checkpoint.** Commit `e883f1c` implemented the offline PE import
+comparison. All 11 synthetic tests passed at handoff. No FFUs were present
+in the handoff workspace. Real compatibility, boot and hardware remain
+unverified. There is no WP8.0 image. The root build and flash scripts are
+WP8.1 only.
 
-Start with the import resolution part of phase 2 using synthetic test fixtures.
-Real firmware is needed for validation and can be supplied later. Keep changes in
-`wp80/`. Leave the original build, flash scripts and phone untouched.
+**Next deliverable.** Implement and test a read-only input inventory and
+reproducible extraction workflow. Then work through the evidence checks below.
+If ROMs are absent, continue with fixture-based work in steps 1 and 2.
+Do not spend another iteration rebuilding the import analyzer.
 
-Proposed interface from the repository root, once implemented and supplied
-with extracted MainOS trees containing Windows/System32:
+## 0. Resume safely
+
+Use the existing checkout at `~/WP8-Mi4` when available. On a new machine:
+
+```sh
+git clone --branch port/wp80-gdr3 https://github.com/namvunhatle/mi4-wp81.git ~/WP8-Mi4
+```
+
+From the project root:
+
+```sh
+git status -sb
+git log -3 --oneline
+python3 -m unittest discover -s wp80/tests
+mkdir -p work-wp80/inputs work-wp80/reports
+```
+
+Check for newer work before editing. Preserve unrelated local changes.
+Read the [project plan](README.md), [analyzer contract](ANALYZER.md),
+[WP8.1 engineering notes](../docs/how-it-works.md) and
+[reference build](../build.sh). Keep new code, tests and documentation under
+`wp80/`. Keep ROMs, extracted files, raw reports, backups and device identifiers
+out of commits. Use the ignored `work-wp80/` for local artifacts.
+
+## 1. Inventory and extract each input independently
+
+| Input under work-wp80/inputs | Expected identity | MainOS output under work-wp80 |
+|---|---|---|
+| mi4.ffu | Xiaomi W10M 10586.63, hardware source | t10 |
+| lumia930.ffu | RM-1045 WP8.1 8.10.14219.341, control | t81 |
+| icon.ffu | RM-927 WP8.0 GDR3, candidate donor | t80 |
+
+- Build an inventory command that reports missing inputs individually, records
+  file size and SHA-256, and checks the two known ROMs against the pinned
+  [reference hashes](../README.md). Reject mismatches before extraction.
+  For the Icon, record provenance and verify the OS build from extracted
+  metadata. A filename or Lumia Black label alone cannot establish GDR3.
+  If only a Lumia 1520 GDR3 image is available, give it its own donor profile.
+- Reuse the read-only parts of scripts/ffu2img.py, tree.py, dump.py and fatx.py
+  where applicable. Follow build.sh for the two known formats. Probe the
+  new donor independently. Never assume Lumia 930 offsets or partition sizes.
+  Record GPT, MainOS, Data and EFIESP details. Preserve source files.
+- Check extraction diagnostics, including tree.py's issue count even on exit
+  code zero. Verify System32, driver directories, SYSTEM and SOFTWARE hives.
+  Keep failed or stale trees out of later comparisons.
+- Test missing, truncated, wrong-version and mismatched inputs, partial
+  extraction and repeat runs with synthetic fixtures. Document commands and
+  dependencies. Store a local manifest under work-wp80/reports.
+
+**Exit condition:** each available tree is linked to its input hash and build.
+Report which inputs remain missing or unverified. Never fill a missing donor
+slot with a duplicate tree.
+
+## 2. Establish the WP8.1 control and measure the WP8.0 differences
+
+With all three validated trees, run the existing command:
 
 ```sh
 python3 wp80/compare_drivers.py --mi4 work-wp80/t10 --wp81 work-wp80/t81 \
   --wp80 work-wp80/t80 --out work-wp80/reports/drivers.csv
 ```
 
-- Inventory Mi 4 driver candidates and document how the set is selected.
-  Distinguish vendor drivers from inbox drivers where evidence permits.
-- Compare each driver's PE imports against each OS independently. Follow
-  forwarded exports with cycle detection. Handle named and ordinal imports.
-  Distinguish missing symbols from unavailable or unreadable evidence.
-- Use the CSV columns in the plan. Mark unexamined fields unknown. A resolved
-  import set is only an import check. Leave catalog, KMDF and registry
-  verification as explicit follow-up work.
-- Add synthetic tests for matching imports, a WP8.1-only export, a missing
-  provider, ordinals, forwarding, cycles and malformed files. Verify stable
-  CSV ordering and clear errors for missing input directories.
-- Document dependencies and usage. Run
-  `python3 -m unittest discover -s wp80/tests` and report the result, changed
-  files and remaining unknowns. Keep firmware and extracted files out of Git.
+Work through the following checks in order. With partial inputs, implement
+and test the independent readers first and label unavailable evidence unknown.
 
-When real inputs arrive, reconcile results with the 69-driver baseline and
-qccdi8974.sys observation before drawing conclusions. Do not hard-code those
-counts or exceptions. Stop this assignment at the report and tests.
+1. **Inventory and ownership.** The analyzer scans .sys candidates, including
+   inbox drivers. The historical 69-driver set was narrower. Use package and
+   catalog evidence to identify the comparable subset. Review scripts/owner.py
+   and catalog.py for assumptions before reuse. Distinguish a hash match from
+   signature verification. Inventory boot DLLs and HAL extensions separately.
+2. **Control.** Reconcile the documented 68 resolved drivers and qccdi8974.sys
+   observation on WP8.1. Compare kernel-only imports separately from the
+   analyzer's broader dependency checks. Explain discrepancies without
+   hard-coding counts or suppressing exceptions.
+3. **Boot dependencies.** Read SYSTEM hives offline. Identify the active
+   control set, service start types, load groups, dependencies, DriverDatabase
+   layout and hardware IDs. Compare ACPI devices. Prioritize storage, bus,
+   interrupt, clocks and power. Check display and touch next.
+4. **Framework and trust.** Determine required and available KMDF versions
+   from actual files and registrations. Check catalog coverage and trust for
+   each proposed package. Keep unsupported checks explicit. Preserve signature
+   enforcement. Test the new readers with missing and conflicting evidence.
+5. **Decision.** Write a sanitized `wp80/COMPATIBILITY.md` with build IDs,
+   tool revision, reproduction commands, measured results, per-device package
+   choices, unresolved dependencies and the next experiment. Distinguish
+   missing symbols, unavailable providers and unexamined dependencies.
+   For a blocker, evaluate a signed GDR3 package only with a hardware match.
+
+**Exit condition:** explain every boot-critical dependency and the WP8.1
+control results before assembling an image. When evidence is incomplete,
+report the specific blocker and continue independent offline work.
+An imports-ok row alone cannot establish bootability.
+
+## 3. Build offline after the compatibility review
+
+- Implement a separate WP8.0 entry point and output directory. Use native
+  donor OS files and selected Mi 4 packages. Adapt registry merging to the
+  actual schema. Defer optional unlock, camera and display tweaks.
+- Check BCD references, GPT IDs, sizes and alignment against the target.
+  Preserve Mi 4 battery provisioning byte for byte. Review every proposed
+  write range, including GPT and UEFI variables. Protect bootloader, TrustZone,
+  RPM, PLAT, modem, PERSIST and device-specific data.
+- Validate filesystem consistency, registry, package integrity, boot files,
+  both GPT copies and non-overlap. Test invalid layouts and repeat builds.
+  Run WP8.1 regression checks and state which checks required unavailable ROMs.
+
+**Deliverable:** a reproducible local build and sanitized validation report.
+Stop before device writes. Do not run flash.sh for WP8.0.
+
+## 4. Hardware work is a separate, explicitly authorized session
+
+Before any write, confirm the exact device, verified full backup, tested
+recovery path and known working restore image. Flashing can erase the phone.
+Record one change per attempt, image hash, last observed stage and recovery
+outcome. Follow the [hardware checklist](README.md#4-test-on-hardware-only-after-offline-review)
+from loader through Start, charging and thermal checks, then peripherals and
+cellular. Track untested functions separately from failures.
+
+## End each work session
+
+Run the full WP8.0 tests and `git diff --check`. Update this checkpoint and
+the plan with completed work, exact commands, test results, blockers and the
+next runnable task. Commit only reviewed project files. When authorized to
+push, use the same branch and report the commit ID. Never force-push over
+another agent's changes.
