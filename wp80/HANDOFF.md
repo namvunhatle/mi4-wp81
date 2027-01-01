@@ -5,15 +5,34 @@
 kernel and userland together. Preserve the working WP8.1 path on `main`.
 
 **Current checkpoint.** Commit `e883f1c` implemented the offline PE import
-comparison. All 11 synthetic tests passed at handoff. No FFUs were present
-in the handoff workspace. Real compatibility, boot and hardware remain
+comparison (11 synthetic tests). Commit `f2e02a2` implemented the read-only
+input inventory and reproducible extraction workflow in
+[WORKFLOW.md](WORKFLOW.md); all 34 WP8.0 synthetic tests pass. No FFUs were
+present in the workspace: `work-wp80/inputs` is empty, so every real input
+remains missing/unverified. Real compatibility, boot and hardware remain
 unverified. There is no WP8.0 image. The root build and flash scripts are
 WP8.1 only.
 
-**Next deliverable.** Implement and test a read-only input inventory and
-reproducible extraction workflow. Then work through the evidence checks below.
-If ROMs are absent, continue with fixture-based work in steps 1 and 2.
-Do not spend another iteration rebuilding the import analyzer.
+Milestone 1 commands now runnable:
+
+```sh
+python3 wp80/input_inventory.py --inputs work-wp80/inputs --reports work-wp80/reports
+python3 wp80/extract_inputs.py --inputs work-wp80/inputs --work work-wp80 --reports work-wp80/reports
+python3 -m unittest discover -s wp80/tests
+```
+
+The inventory records SHA-1/SHA-256/size, checks the pinned Mi 4/Lumia 930
+SHA-1 references, probes FFU/GPT geometry and required MainOS/Data/EFIESP
+partitions, and records Icon/Lumia 1520 provenance. Extraction validates
+OS build from extracted SOFTWARE metadata (rejects 8.1/older 8.0 for GDR3
+profiles), stages atomically, refuses stale trees and writes local manifests
+under `work-wp80/reports/`.
+
+**Next deliverable.** Continue fixture-based work through the evidence checks
+below (ownership/catalog hash evidence, registry/DriverDatabase/service/boot
+dependencies, KMDF/framework versions and trust). If real ROMs arrive, run the
+inventory/extraction commands first and reconcile the documented 69-driver
+WP8.1 control without hard-coding counts. Do not rebuild the import analyzer.
 
 ## 0. Resume safely
 

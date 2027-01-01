@@ -20,7 +20,9 @@ checks remain open. No FFU inputs are present in this checkout.
 
 Use the ignored `work-wp80/` directory at the repository root. From a fresh checkout
 run `mkdir -p work-wp80/inputs work-wp80/reports`. Keep firmware, extracted files,
-device backups and raw logs out of Git.
+device backups and raw logs out of Git. The inventory and extraction workflow
+is documented in [WORKFLOW.md](WORKFLOW.md) (`work-wp80/inputs` is currently
+empty, so the real-input checkboxes below remain open).
 
 | Input in work-wp80/inputs | Purpose | Acceptance check |
 |---|---|---|
