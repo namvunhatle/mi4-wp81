@@ -5,9 +5,14 @@ This toolkit collects the phase 2 evidence checks that sit beside the
 only, and never treats a hash match as signature verification or an `imports-ok`
 result as proof of bootability.
 
-No real FFUs are present in this workspace. Every reader below has synthetic
-tests; real measurements are recorded as unavailable/unknown until the inputs
-in [WORKFLOW.md](WORKFLOW.md) are supplied and extracted.
+No complete validated real FFU input set is present in this workspace. Every
+reader below has synthetic tests; real measurements are recorded as
+unavailable/unknown until the inputs in [WORKFLOW.md](WORKFLOW.md) are supplied
+and extracted. Real firmware metadata probes (outside the compatibility
+readers) confirmed that WP8.0/WP8.1/WP10 OS build IDs live in
+`SYSTEM\Versions` (`MajorVersion`, `MinorVersion`, `ParentBranchBuild`,
+`BuildNumber`), not in stale WinPE `SOFTWARE\Microsoft\Windows NT\CurrentVersion`
+data; see [COMPATIBILITY.md](COMPATIBILITY.md).
 
 ## Commands
 

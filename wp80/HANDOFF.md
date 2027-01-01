@@ -9,14 +9,23 @@ comparison (11 synthetic tests). Commit `f2e02a2` implemented the read-only
 input inventory and reproducible extraction workflow in
 [WORKFLOW.md](WORKFLOW.md). Commit `9b22cb8` implemented the offline evidence
 readers and report in [EVIDENCE.md](EVIDENCE.md). Commit `cbabac8` added the
-phase 3 offline guards/preflight in [BUILD_GUARDS.md](BUILD_GUARDS.md); all 59
-WP8.0 synthetic tests pass. No FFUs were present in the workspace:
-`work-wp80/inputs` is empty, so every real input remains missing/unverified
-and the ignored local manifests `work-wp80/reports/inputs.json`,
-`work-wp80/reports/extractions.json` and `work-wp80/build/preflight.json`
-record the blockers (all trees missing; preflight status `blocked`). Real
-compatibility, boot and hardware remain unverified. There is no WP8.0 image.
-The root build and flash scripts are WP8.1 only.
+phase 3 offline guards/preflight in [BUILD_GUARDS.md](BUILD_GUARDS.md);
+`c247afa` recorded the handoff. The review-correction pass after `c247afa`
+fixed FFU method-2/capacity geometry, sidecar/inventory/source/tree-integrity
+provenance in preflight, exact donor builds, and real `SYSTEM\Versions` build
+extraction; all 66 WP8.0 synthetic tests pass.
+
+No complete validated real input set is present locally: `work-wp80/inputs`
+contains no fully downloaded pinned Mi 4/Lumia 930/Icon ROM and no real trees
+were published under `work-wp80/t10`, `t81`, `t80` or `t80-lumia1520`. The
+ignored local manifests therefore still record missing/unvalidated trees.
+Read-only remote range probes verified real firmware metadata and geometry
+(see [COMPATIBILITY.md](COMPATIBILITY.md)): real Lumia 1520 GDR3
+`SYSTEM\Versions` is `8.0.10517.150`; real Lumia 930 WP8.1 is
+`8.10.14219.341`; WP10 uses the same schema; the Lumia 930 archive candidate
+filename/SHA-1 metadata matches the pin but full local hash verification is
+pending. Real compatibility, boot and hardware remain unverified. There is no
+WP8.0 image. The root build and flash scripts are WP8.1 only.
 
 Runnable commands:
 
@@ -28,7 +37,9 @@ python3 wp80/compare_drivers.py --mi4 work-wp80/t10 --wp81 work-wp80/t81 \
 python3 wp80/evidence_report.py --mi4 work-wp80/t10 --wp81 work-wp80/t81 \
   --wp80 work-wp80/t80 --out work-wp80/reports/evidence.json
 python3 wp80/build_preflight.py --mi4 work-wp80/t10 --wp81 work-wp80/t81 \
-  --wp80 work-wp80/t80 --out-dir work-wp80/build --compatibility-reviewed
+  --wp80 work-wp80/t80 --inputs work-wp80/inputs \
+  --inventory work-wp80/reports/inputs.json \
+  --out-dir work-wp80/build --compatibility-reviewed
 python3 -m unittest discover -s wp80/tests
 ```
 
@@ -44,16 +55,22 @@ an image. [COMPATIBILITY.md](COMPATIBILITY.md) is the sanitized decision
 record and is explicitly **BLOCKED** pending real FFUs; no fabricated results,
 counts or package choices are recorded.
 
-**Genuine blocker / next runnable task.** Offline tooling is complete for the
-currently available empty-input workspace. Real phase 2 measurements, actual
-WP8.0 registry/image assembly, BCD/filesystem validation and WP8.1 regression
-builds require the missing ROMs (`mi4.ffu`, `lumia930.ffu`, `icon.ffu` or a
-separate `lumia1520.ffu`) and phase 3 schema review. When ROMs arrive, run the
-inventory/extraction commands, then `compare_drivers.py` and
-`evidence_report.py`, reconcile the documented 69-driver WP8.1 control without
-hard-coding counts, complete the compatibility decision, and only then adapt
-the image builder. Hardware work remains a separate explicitly authorized
-session; never flash the device without approval.
+**Genuine blocker / next runnable task.** Offline tooling and review
+corrections are complete for the currently available workspace. Real phase 2
+measurements, actual WP8.0 registry/image assembly, BCD/filesystem validation
+and WP8.1 regression builds require complete locally validated ROMs
+(`mi4.ffu`, `lumia930.ffu`, `icon.ffu`, or a separate `lumia1520.ffu` exact
+build `8.0.10517.150`) and phase 3 schema review. The exact pinned Mi 4
+`10586.63` ROM was not found; the archive `10586.1102` candidate is not a
+substitute. The Lumia 930 archive candidate matches the expected filename and
+pinned SHA-1 metadata but still needs full local download/hash verification;
+the Lumia 1520 GDR3 candidate's build was verified from its real SYSTEM hive
+via range probes but the full ROM/tree is not locally validated. When complete
+ROMs arrive, run the inventory/extraction commands, then `compare_drivers.py`
+and `evidence_report.py`, reconcile the documented 69-driver WP8.1 control
+without hard-coding counts, complete the compatibility decision, and only
+then adapt the image builder. Hardware work remains a separate explicitly
+authorized session; never flash the device without approval.
 
 ## 0. Resume safely
 
@@ -85,14 +102,16 @@ out of commits. Use the ignored `work-wp80/` for local artifacts.
 |---|---|---|
 | mi4.ffu | Xiaomi W10M 10586.63, hardware source | t10 |
 | lumia930.ffu | RM-1045 WP8.1 8.10.14219.341, control | t81 |
-| icon.ffu | RM-927 WP8.0 GDR3, candidate donor | t80 |
+| icon.ffu | RM-927 WP8.0 GDR3 exact build 8.0.10521.155, candidate donor | t80 |
 
 - Build an inventory command that reports missing inputs individually, records
   file size and SHA-256, and checks the two known ROMs against the pinned
   [reference hashes](../README.md). Reject mismatches before extraction.
-  For the Icon, record provenance and verify the OS build from extracted
-  metadata. A filename or Lumia Black label alone cannot establish GDR3.
-  If only a Lumia 1520 GDR3 image is available, give it its own donor profile.
+  For the Icon, record provenance and verify the exact OS build from extracted
+  `SYSTEM\Versions` metadata (`SOFTWARE\CurrentVersion` is stale WinPE data
+  in real firmware). A filename or Lumia Black label alone cannot establish
+  GDR3. If only a Lumia 1520 GDR3 image is available, give it its own donor
+  profile requiring exact build `8.0.10517.150`.
 - Reuse the read-only parts of scripts/ffu2img.py, tree.py, dump.py and fatx.py
   where applicable. Follow build.sh for the two known formats. Probe the
   new donor independently. Never assume Lumia 930 offsets or partition sizes.

@@ -15,9 +15,11 @@ workflow is implemented and documented in [WORKFLOW.md](WORKFLOW.md). The phase
 column semantics and limitations in [ANALYZER.md](ANALYZER.md). The offline
 ownership/registry/boot-dependency/KMDF/catalog/ACPI evidence readers are
 documented in [EVIDENCE.md](EVIDENCE.md), and the sanitized decision record is
-[COMPATIBILITY.md](COMPATIBILITY.md) (currently blocked: no FFU inputs are
-present in this checkout). All tooling currently covers synthetic fixtures;
-real-firmware validation and signature trust verification remain open.
+[COMPATIBILITY.md](COMPATIBILITY.md) (currently blocked: no complete validated
+real FFU input set is present in this checkout; real metadata probes are
+recorded there). All tooling currently covers synthetic fixtures; real-firmware
+tree extraction, compatibility validation and signature trust verification
+remain open.
 
 ## 1. Identify the inputs
 
@@ -31,14 +33,15 @@ empty, so the real-input checkboxes below remain open).
 
 | Input in work-wp80/inputs | Purpose | Acceptance check |
 |---|---|---|
-| mi4.ffu | Mi 4 hardware packages and firmware reference | W10M 10586.63, match the root README hash |
+| mi4.ffu | Mi 4 hardware packages and firmware reference | W10M 10586.63, match the root README hash, reference disk size 10737418240 |
 | lumia930.ffu | Known working OS for comparison | WP8.1 8.10.14219.341, match the root README hash |
-| icon.ffu | Preferred OS donor, Lumia Icon RM-927 | Verify an 8.0 GDR3 build from the extracted OS, reject 8.1 |
+| icon.ffu | Preferred OS donor, Lumia Icon RM-927 | Exact GDR3 Update 3 build 8.0.10521.155 from `SYSTEM\Versions`; reject 8.1 or other 8.0 builds |
 
 - [ ] Record original filenames, product codes, SHA-256 hashes and OS builds.
 - [ ] If an original Icon image is unavailable, evaluate an early
       [Lumia 1520 GDR3 image](https://blogs.windows.com/devices/2013/11/01/15-reasons-youll-love-the-nokia-lumia-1520/)
-      as a separate donor. Never assume identical board devices.
+      as a separate donor with exact build `8.0.10517.150`. Never assume
+      identical board devices.
 - [ ] Test the existing FFU readers on each input. Inventory GPT entries, EFIESP,
       MainOS and Data. Review extraction issues even when tree.py exits successfully.
 

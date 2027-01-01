@@ -177,19 +177,30 @@ def build_gpt_disk_with_guids(
 
 
 def build_ffu(
-    disk: bytes,
+    disk: bytes = b"",
     *,
     block_size_kb: int = 4,
-    manifest: str = "OSVersion=8.0.10512.142\nPlatformId=Qualcomm MSM8974\n",
+    manifest: str = "OSVersion=8.0.10521.155\nPlatformId=Qualcomm MSM8974\n",
     version: Tuple[int, int, int, int] = (1, 0, 0, 0),
     platform: str = "Qualcomm MSM8974",
     truncate_to: Optional[int] = None,
+    payload: Optional[bytes] = None,
+    descriptor_groups: Optional[
+        Sequence[Tuple[int, Sequence[Tuple[int, int]]]]
+    ] = None,
 ) -> bytes:
     block_size = block_size_kb * 1024
     if block_size <= 0:
         raise ValueError("block_size_kb must be positive")
-    padded_disk = disk + b"\0" * ((block_size - len(disk) % block_size) % block_size)
-    block_count = len(padded_disk) // block_size
+    if payload is None:
+        payload = disk + b"\0" * ((block_size - len(disk) % block_size) % block_size)
+    if len(payload) % block_size:
+        raise ValueError("payload must be a whole number of FFU blocks")
+    block_count = len(payload) // block_size
+    if descriptor_groups is None:
+        descriptor_groups = [(block_count, [(0, 0)])]
+    if sum(group_blocks for group_blocks, _locations in descriptor_groups) != block_count:
+        raise ValueError("descriptor group block counts must equal payload blocks")
     manifest_bytes = manifest.encode("utf-8")
     if len(version) == 4:
         update_type = 1
@@ -230,13 +241,18 @@ def build_ffu(
     )
     platform_bytes = platform.encode("latin-1")[:191]
     security[12 : 12 + len(platform_bytes)] = platform_bytes
-    descriptors = struct.pack("<II", 1, block_count) + struct.pack("<II", 0, 0)
+    descriptor_parts = []
+    for group_blocks, locations in descriptor_groups:
+        descriptor_parts.append(struct.pack("<II", len(locations), group_blocks))
+        for method, index in locations:
+            descriptor_parts.append(struct.pack("<II", method, index))
+    descriptors = b"".join(descriptor_parts)
     struct.pack_into(
         "<5I",
         security,
         204,
         block_size,
-        1,
+        len(descriptor_groups),
         len(descriptors),
         0,
         0,
@@ -256,7 +272,7 @@ def build_ffu(
     output[
         security_offset + 248 : security_offset + 248 + len(descriptors)
     ] = descriptors
-    output.extend(padded_disk)
+    output.extend(payload)
     result = bytes(output)
     if truncate_to is not None:
         result = result[:truncate_to]

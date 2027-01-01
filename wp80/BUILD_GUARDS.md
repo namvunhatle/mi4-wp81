@@ -13,14 +13,25 @@ The root WP8.1 `build.sh` and `flash.sh` scripts are unchanged.
 ```sh
 python3 wp80/build_preflight.py \
   --mi4 work-wp80/t10 --wp81 work-wp80/t81 --wp80 work-wp80/t80 \
+  --inputs work-wp80/inputs --inventory work-wp80/reports/inputs.json \
   --out-dir work-wp80/build \
   --compatibility-reviewed
 ```
 
-- Requires complete extraction sidecars (`*.wp80-extract.json`) linked by
-  input SHA-256 and extracted build for the standard `mi4`/`lumia930`/`icon`
-  profiles; re-validates each tree's System32/Drivers/SYSTEM/SOFTWARE and build
-  rule.
+`--inputs` and `--inventory` default to `work-wp80/inputs` and
+`work-wp80/reports/inputs.json`, but may be supplied explicitly.
+
+- Requires complete extraction sidecars (`*.wp80-extract.json`) for the
+  standard `mi4`/`lumia930`/`icon` profiles; re-validates each tree's
+  System32/Drivers/SYSTEM/SOFTWARE and exact build rule.
+- Re-validates provenance: sidecar input filename/size/SHA-1/SHA-256 must be
+  well-formed (literal `"unverified"` or malformed values block), match the
+  profile pin (when present), match the matching entry in the input inventory
+  manifest, and match a fresh hash of the source input FFU under `--inputs`.
+  It also recomputes the SHA-256 tree integrity digest over every extracted
+  file and blocks if the sidecar digest is missing/malformed or any tree file
+  changed. A modified tree, sidecar, inventory, or source input cannot report
+  `preflight-ok`.
 - Collects the [evidence report](EVIDENCE.md) and lists review items.
 - Refuses to report `preflight-ok` unless `--compatibility-reviewed` is given;
   without it status is `review-required`.
@@ -93,4 +104,7 @@ were changed.
 `wp80/tests/test_build_guards.py` covers protected/unclassified/GPT/UEFI
 write decisions, overlap/bounds/geometry rejection, inconsistent GPT,
 provisioning byte-for-byte behavior and CLI exit codes, and build-preflight
-statuses with synthetic trees, sidecars, target FFU and write plans.
+statuses and blocking with synthetic trees, sidecars, source inputs, input
+inventory, target FFU and write plans. Provenance tests cover literal
+`"unverified"` sidecar hashes, mismatched sidecar/inventory/source hashes,
+modified extracted-tree content and modified source inputs.

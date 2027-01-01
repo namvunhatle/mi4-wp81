@@ -140,8 +140,16 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(metadata["input"]["sha256"], hashlib.sha256(ffu).hexdigest())
             self.assertEqual(metadata["build"]["observed"], "8.0.10512.142")
             self.assertTrue(metadata["build"]["verified"])
+            self.assertEqual(
+                metadata["build"]["metadata"]["registry_values"]["ParentBranchBuild"],
+                "10512",
+            )
             self.assertEqual(metadata["tree"]["driver_sys_count"], 1)
             self.assertIn("BATT.PRV", metadata["efiesp"]["files"])
+            integrity = metadata["tree"]["integrity"]
+            self.assertEqual(integrity["algorithm"], "sha256")
+            self.assertEqual(integrity["digest"], extract_inputs.tree_integrity(tree)["digest"])
+            self.assertEqual(integrity["file_count"], metadata["tree"]["file_count"])
 
             sidecar_before = sidecar.read_bytes()
             idx_before = (work / "t90.idx").read_bytes()
@@ -155,7 +163,7 @@ class WorkflowTests(unittest.TestCase):
             tmp = Path(temp)
             inputs = tmp / "inputs"
             inputs.mkdir()
-            (inputs / "icon.ffu").write_bytes(synthetic_ffu("8.0.10512.142"))
+            (inputs / "icon.ffu").write_bytes(synthetic_ffu("8.0.10521.155"))
             reports = tmp / "reports"
             code, out, err = run_cli(
                 input_inventory,
@@ -188,8 +196,11 @@ class WorkflowTests(unittest.TestCase):
                 ],
             )
             self.assertEqual(code, 0, out + err)
-            self.assertIn("icon: complete build=8.0.10512.142", out)
+            self.assertIn("icon: complete build=8.0.10521.155", out)
             self.assertTrue((work / "t80/windows/system32/config/software").is_file())
+            sidecar = json.loads((work / "t80.wp80-extract.json").read_text())
+            self.assertEqual(sidecar["build"]["observed"], "8.0.10521.155")
+            self.assertEqual(sidecar["tree"]["integrity"]["algorithm"], "sha256")
             extraction_manifest = json.loads(
                 (reports / "extractions.json").read_text()
             )
@@ -217,7 +228,14 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(extraction_manifest["summary"]["already_extracted"], 1)
 
     def test_wrong_version_icon_is_rejected_and_not_published(self):
-        for build in ("8.10.14219.341", "8.0.10211.204"):
+        for build in (
+            "8.10.14219.341",
+            "8.0.10211.204",
+            "8.0.10501.127",
+            "8.0.10512.142",
+            "8.0.10517.150",
+            "8.0.10521.154",
+        ):
             with self.subTest(build=build):
                 with tempfile.TemporaryDirectory() as temp:
                     tmp = Path(temp)
@@ -243,7 +261,7 @@ class WorkflowTests(unittest.TestCase):
             tmp = Path(temp)
             inputs = tmp / "inputs"
             inputs.mkdir()
-            good = synthetic_ffu("8.0.10512.142")
+            good = synthetic_ffu("8.0.10521.155")
             (inputs / "icon.ffu").write_bytes(good[: len(good) // 2])
             info = inspect_profile_input(PROFILE_BY_NAME["icon"], inputs)
             self.assertEqual(info["status"], "invalid-ffu")
@@ -288,7 +306,7 @@ class WorkflowTests(unittest.TestCase):
             inputs.mkdir()
             (inputs / "icon.ffu").write_bytes(
                 synthetic_ffu(
-                    "8.0.10512.142", include_software_hive=False
+                    "8.0.10521.155", include_software_hive=False
                 )
             )
             work = tmp / "work"
@@ -342,7 +360,7 @@ class WorkflowTests(unittest.TestCase):
             tmp = Path(temp)
             inputs = tmp / "inputs"
             inputs.mkdir()
-            (inputs / "icon.ffu").write_bytes(synthetic_ffu("8.0.10512.142"))
+            (inputs / "icon.ffu").write_bytes(synthetic_ffu("8.0.10521.155"))
             work = tmp / "work"
             (work / "t80").mkdir(parents=True)
             stale_marker = work / "t80" / "stale.txt"
@@ -370,6 +388,22 @@ class WorkflowTests(unittest.TestCase):
                 PROFILE_BY_NAME["icon"], inputs, work, force=True
             )
             self.assertEqual(result["status"], "complete", result["error"])
+
+            # A modified extracted file invalidates reuse through the digest.
+            (work / "t80/windows/system32/drivers/test.sys").write_bytes(
+                b"tampered"
+            )
+            result = extract_profile(PROFILE_BY_NAME["icon"], inputs, work)
+            self.assertEqual(result["status"], "stale")
+            self.assertIn("tree integrity", result["error"])
+            result = extract_profile(
+                PROFILE_BY_NAME["icon"], inputs, work, force=True
+            )
+            self.assertEqual(result["status"], "complete", result["error"])
+            self.assertEqual(
+                (work / "t80/windows/system32/drivers/test.sys").read_bytes(),
+                b"MZ" + b"\x90" * 300,
+            )
 
     def test_extraction_cli_missing_inputs_manifest(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -421,7 +455,7 @@ class WorkflowTests(unittest.TestCase):
             inputs = tmp / "inputs"
             inputs.mkdir()
             (inputs / "lumia1520.ffu").write_bytes(
-                synthetic_ffu("8.0.10512.145")
+                synthetic_ffu("8.0.10517.150")
             )
             work = tmp / "work"
             result = extract_profile(
@@ -433,7 +467,19 @@ class WorkflowTests(unittest.TestCase):
             sidecar = json.loads(
                 (work / "t80-lumia1520.wp80-extract.json").read_text()
             )
-            self.assertEqual(sidecar["build"]["observed"], "8.0.10512.145")
+            self.assertEqual(sidecar["build"]["observed"], "8.0.10517.150")
+
+            # A different 8.0 GDR3 build is not accepted by this profile.
+            wrong_inputs = tmp / "wrong-inputs"
+            wrong_inputs.mkdir()
+            (wrong_inputs / "lumia1520.ffu").write_bytes(
+                synthetic_ffu("8.0.10512.142")
+            )
+            result = extract_profile(
+                PROFILE_BY_NAME["lumia1520"], wrong_inputs, tmp / "work-wrong"
+            )
+            self.assertEqual(result["status"], "failed")
+            self.assertIn("OS build verification failed", result["error"])
 
 
 if __name__ == "__main__":

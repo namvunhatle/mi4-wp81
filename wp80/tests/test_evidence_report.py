@@ -72,7 +72,7 @@ class EvidenceReportTests(unittest.TestCase):
             )
             wp80 = make_evidence_tree(
                 root / "wp80",
-                build="8.0.10512.142",
+                build="8.0.10521.155",
                 wdf_version="1.11.0.0",
                 include_extra_service=False,
                 include_device_id=False,
@@ -97,7 +97,7 @@ class EvidenceReportTests(unittest.TestCase):
             report = json.loads(out.read_text())
             self.assertEqual(report["builds"]["mi4"]["build"], "10.0.10586.63")
             self.assertEqual(report["builds"]["wp81"]["build"], "8.10.14219.341")
-            self.assertEqual(report["builds"]["wp80"]["build"], "8.0.10512.142")
+            self.assertEqual(report["builds"]["wp80"]["build"], "8.0.10521.155")
             self.assertEqual(report["signature_verification"], "not-performed")
             self.assertFalse(
                 any(

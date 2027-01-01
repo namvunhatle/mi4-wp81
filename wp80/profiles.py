@@ -10,7 +10,17 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 from registry import RegistryError, RegistryHive
 
-CURRENT_VERSION_KEY = r"Microsoft\Windows NT\CurrentVersion"
+SYSTEM_VERSIONS_KEY = "Versions"
+SYSTEM_VERSIONS_VALUE_NAMES = (
+    "MajorVersion",
+    "MinorVersion",
+    "BuildNumber",
+    "ParentBranchBuild",
+    "QFELevel",
+    "Label",
+    "Builder",
+    "TimeStamp",
+)
 HASH_CHUNK = 1024 * 1024
 
 
@@ -25,6 +35,7 @@ class InputProfile:
     expected_build: Optional[Tuple[int, int, int, int]] = None
     expected_family: Optional[Tuple[int, int, int]] = None
     expected_build_text: str = ""
+    expected_disk_size_bytes: Optional[int] = None
     provenance_note: str = ""
 
     def matches_build(self, build: Optional[Tuple[int, ...]]) -> Tuple[bool, str]:
@@ -70,6 +81,7 @@ PROFILES: Tuple[InputProfile, ...] = (
         expected_sha1="22a175b4e6a48edd32b70e0f8ab06ee81d78805b",
         expected_build=(10, 0, 10586, 63),
         expected_build_text="10.0.10586.63",
+        expected_disk_size_bytes=10737418240,
     ),
     InputProfile(
         name="lumia930",
@@ -85,15 +97,15 @@ PROFILES: Tuple[InputProfile, ...] = (
         name="icon",
         filename="icon.ffu",
         output_tree="t80",
-        purpose="Lumia Icon RM-927 WP8.0 GDR3 candidate OS donor",
+        purpose="Lumia Icon RM-927 WP8.0 GDR3 OS donor (Update 3)",
         required=True,
         expected_sha1=None,
-        expected_build=None,
-        expected_family=(8, 0, 10512),
-        expected_build_text="8.0 GDR3 (8.0.10512.x)",
+        expected_build=(8, 0, 10521, 155),
+        expected_build_text="8.0.10521.155",
         provenance_note=(
             "No pinned hash; provenance is recorded by file hash and the "
-            "WP8.0 GDR3 build must be verified from extracted registry metadata"
+            "extracted SYSTEM\\Versions metadata must match the Icon GDR3 "
+            "Update 3 build 8.0.10521.155 (not an arbitrary 8.0 build)"
         ),
     ),
     InputProfile(
@@ -103,12 +115,12 @@ PROFILES: Tuple[InputProfile, ...] = (
         purpose="Lumia 1520 WP8.0 GDR3 alternate donor profile",
         required=False,
         expected_sha1=None,
-        expected_build=None,
-        expected_family=(8, 0, 10512),
-        expected_build_text="8.0 GDR3 (8.0.10512.x)",
+        expected_build=(8, 0, 10517, 150),
+        expected_build_text="8.0.10517.150",
         provenance_note=(
-            "Separate donor profile; board devices are not assumed identical "
-            "to the Mi 4 or Lumia Icon"
+            "Separate donor profile; extracted SYSTEM\\Versions must match the "
+            "Lumia 1520 GDR3 Lumia Black build 8.0.10517.150; board devices "
+            "are not assumed identical to the Mi 4 or Lumia Icon"
         ),
     ),
 )
@@ -147,38 +159,46 @@ def file_hashes(path: Union[str, Path]) -> Tuple[int, str, str]:
     return size, sha1.hexdigest(), sha256.hexdigest()
 
 
-def extract_os_build(software_hive: Union[str, Path, bytes]) -> Dict[str, Any]:
-    """Read build metadata from SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion."""
+def _single_numeric_value(
+    values: Dict[str, str], name: str
+) -> Tuple[Optional[int], Optional[str]]:
+    if name not in values:
+        return None, f"missing {name}"
+    parts = parse_numeric_parts(values.get(name))
+    if len(parts) != 1:
+        return None, f"{name} is not a single integer: {values.get(name)!r}"
+    return parts[0], None
+
+
+def extract_os_build(system_hive: Union[str, Path, bytes]) -> Dict[str, Any]:
+    """Read the OS build from SYSTEM\\Versions.
+
+    Real WP8.0 GDR3 and WP8.1 SYSTEM hives store the build as
+    MajorVersion/MinorVersion/ParentBranchBuild/BuildNumber (for example
+    8 / 00 / 10517 / 150 -> 8.0.10517.150), and WP10 uses the same layout.
+    SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion in the same firmware can
+    contain stale WinPE metadata (6.0.6001.16437) and is not the OS build.
+    """
     result: Dict[str, Any] = {
         "registry_key_found": False,
+        "registry_key": f"SYSTEM\\{SYSTEM_VERSIONS_KEY}",
         "registry_values": {},
         "build": None,
         "build_tuple": None,
         "error": None,
     }
     try:
-        hive = RegistryHive(software_hive)
+        hive = RegistryHive(system_hive)
     except RegistryError as exc:
         result["error"] = str(exc)
         return result
-    key = hive.get_key(CURRENT_VERSION_KEY)
+    key = hive.get_key(SYSTEM_VERSIONS_KEY)
     if key is None:
-        result["error"] = f"missing registry key {CURRENT_VERSION_KEY}"
+        result["error"] = f"missing registry key SYSTEM\\{SYSTEM_VERSIONS_KEY}"
         return result
     result["registry_key_found"] = True
-    value_names = (
-        "CurrentVersion",
-        "CurrentBuildNumber",
-        "CurrentBuild",
-        "BuildNumber",
-        "UBR",
-        "BuildLab",
-        "BuildLabEx",
-        "ProductName",
-        "EditionID",
-    )
-    values: Dict[str, Any] = {}
-    for name in value_names:
+    values: Dict[str, str] = {}
+    for name in SYSTEM_VERSIONS_VALUE_NAMES:
         value = key.value(name)
         if value is not None:
             text = value.as_text_or_int()
@@ -186,40 +206,27 @@ def extract_os_build(software_hive: Union[str, Path, bytes]) -> Dict[str, Any]:
                 values[name] = text
     result["registry_values"] = values
 
-    current_version = values.get("CurrentVersion") or values.get("Version")
-    parts: List[int] = list(parse_numeric_parts(current_version))
-    build_number = values.get("CurrentBuildNumber") or values.get("CurrentBuild") or values.get("BuildNumber")
-    ubr_value = values.get("UBR")
-    ubr_parts = parse_numeric_parts(ubr_value)
+    errors: List[str] = []
+    major, error = _single_numeric_value(values, "MajorVersion")
+    if error:
+        errors.append(error)
+    minor, error = _single_numeric_value(values, "MinorVersion")
+    if error:
+        errors.append(error)
+    parent_build, error = _single_numeric_value(values, "ParentBranchBuild")
+    if error:
+        errors.append(error)
+    revision, error = _single_numeric_value(values, "BuildNumber")
+    if error:
+        errors.append(error)
 
-    if len(parts) >= 4:
-        parts = parts[:4]
-    elif len(parts) == 3:
-        if ubr_parts:
-            parts.append(ubr_parts[0])
-    elif len(parts) == 2:
-        if build_number is not None:
-            parts.extend(parse_numeric_parts(build_number)[:2])
-        elif values.get("BuildLab") or values.get("BuildLabEx"):
-            lab = values.get("BuildLab") or values.get("BuildLabEx") or ""
-            lab_parts = parse_numeric_parts(lab)
-            if lab_parts:
-                parts.extend(lab_parts[:2])
-        if ubr_parts and len(parts) == 3:
-            parts.append(ubr_parts[0])
-    elif len(parts) == 1:
-        if build_number is not None:
-            parts.extend(parse_numeric_parts(build_number)[:2])
-        if ubr_parts and len(parts) == 3:
-            parts.append(ubr_parts[0])
-
-    if len(parts) >= 2:
-        build_tuple = tuple(parts)
-        result["build_tuple"] = build_tuple
-        result["build"] = format_build(build_tuple)
-    else:
+    if errors:
         result["error"] = (
-            "could not derive an OS build from "
-            f"{CURRENT_VERSION_KEY} values {values!r}"
+            f"could not derive an OS build from SYSTEM\\{SYSTEM_VERSIONS_KEY} "
+            f"values {values!r}: " + "; ".join(errors)
         )
+        return result
+    build_tuple = (major, minor, parent_build, revision)
+    result["build_tuple"] = build_tuple
+    result["build"] = format_build(build_tuple)
     return result

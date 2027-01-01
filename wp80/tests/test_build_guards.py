@@ -4,7 +4,9 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 TESTS_DIR = Path(__file__).resolve().parent
 WP80_DIR = TESTS_DIR.parent
@@ -13,10 +15,14 @@ for directory in (str(WP80_DIR), str(TESTS_DIR)):
         sys.path.insert(0, directory)
 
 import build_preflight  # noqa: E402
+import extract_inputs  # noqa: E402
 from disk_builder import build_ffu, build_gpt_disk_with_guids  # noqa: E402
 from evidence_fixtures import make_evidence_tree  # noqa: E402
+from extract_inputs import tree_integrity  # noqa: E402
 from ffu import FFUReader  # noqa: E402
+from profiles import PROFILE_BY_NAME, file_hashes  # noqa: E402
 from provisioning import compare_provisioning  # noqa: E402
+from workflow_fixtures import synthetic_ffu  # noqa: E402
 from write_guard import (  # noqa: E402
     partition_class,
     validate_flash_plan,
@@ -76,18 +82,37 @@ def range_for(gpt, name, offset=0, count=None):
     }
 
 
-def write_sidecar(tree: Path, profile: str, build: str):
+def write_sidecar(tree: Path, profile, build: str, input_path: Path):
     sidecar = tree.parent / f"{tree.name}.wp80-extract.json"
+    size, sha1, sha256 = file_hashes(input_path)
+    integrity = tree_integrity(tree)
     sidecar.write_text(
         json.dumps(
             {
                 "schema": 1,
-                "profile": profile,
+                "tool": "wp80/extract_inputs.py",
+                "profile": profile.name,
                 "status": "complete",
-                "input": {"filename": f"{profile}.ffu", "sha256": "0" * 64},
+                "input": {
+                    "filename": input_path.name,
+                    "size": size,
+                    "sha1": sha1,
+                    "sha256": sha256,
+                    "expected_sha1": profile.expected_sha1,
+                    "hash_matches": (
+                        True if profile.expected_sha1 is not None else None
+                    ),
+                    "purpose": profile.purpose,
+                    "required": profile.required,
+                },
                 "build": {"observed": build, "verified": True},
-                "tree": {"path": tree.name},
-            }
+                "tree": {
+                    "path": tree.name,
+                    "file_count": integrity["file_count"],
+                    "integrity": integrity,
+                },
+            },
+            indent=2,
         )
     )
     return sidecar
@@ -325,30 +350,107 @@ class ProvisioningTests(unittest.TestCase):
 
 class BuildPreflightTests(unittest.TestCase):
     def _trees(self, root: Path):
-        mi4 = make_evidence_tree(root / "t10", build="10.0.10586.63", wdf_version="1.15.0.0")
-        wp81 = make_evidence_tree(root / "t81", build="8.10.14219.341", wdf_version="1.13.0.0")
-        wp80 = make_evidence_tree(root / "t80", build="8.0.10512.142", wdf_version="1.11.0.0")
-        write_sidecar(mi4, "mi4", "10.0.10586.63")
-        write_sidecar(wp81, "lumia930", "8.10.14219.341")
-        write_sidecar(wp80, "icon", "8.0.10512.142")
-        return mi4, wp81, wp80
+        inputs = root / "inputs"
+        inputs.mkdir(parents=True, exist_ok=True)
+        builds = {
+            "mi4": "10.0.10586.63",
+            "lumia930": "8.10.14219.341",
+            "icon": "8.0.10521.155",
+        }
+        for profile_name, build in builds.items():
+            (inputs / f"{profile_name}.ffu").write_bytes(synthetic_ffu(build))
+        profiles = {
+            "mi4": replace(
+                PROFILE_BY_NAME["mi4"],
+                expected_sha1=file_hashes(inputs / "mi4.ffu")[1],
+                expected_disk_size_bytes=None,
+            ),
+            "lumia930": replace(
+                PROFILE_BY_NAME["lumia930"],
+                expected_sha1=file_hashes(inputs / "lumia930.ffu")[1],
+            ),
+            "icon": replace(PROFILE_BY_NAME["icon"]),
+        }
+        trees = {
+            "mi4": make_evidence_tree(
+                root / "t10", build=builds["mi4"], wdf_version="1.15.0.0"
+            ),
+            "lumia930": make_evidence_tree(
+                root / "t81", build=builds["lumia930"], wdf_version="1.13.0.0"
+            ),
+            "icon": make_evidence_tree(
+                root / "t80", build=builds["icon"], wdf_version="1.11.0.0"
+            ),
+        }
+        inventory_entries = []
+        for profile_name, profile in profiles.items():
+            tree = trees[profile_name]
+            input_path = inputs / f"{profile_name}.ffu"
+            write_sidecar(tree, profile, builds[profile_name], input_path)
+            size, sha1, sha256 = file_hashes(input_path)
+            inventory_entries.append(
+                {
+                    "profile": profile_name,
+                    "filename": input_path.name,
+                    "status": "verified" if profile.expected_sha1 else "ready",
+                    "size": size,
+                    "sha1": sha1,
+                    "sha256": sha256,
+                    "expected_sha1": profile.expected_sha1,
+                    "hash_matches": (
+                        True if profile.expected_sha1 is not None else None
+                    ),
+                }
+            )
+        inventory = root / "reports" / "inputs.json"
+        inventory.parent.mkdir(parents=True, exist_ok=True)
+        inventory.write_text(
+            json.dumps(
+                {
+                    "schema": 1,
+                    "tool": "wp80/input_inventory.py",
+                    "profiles": inventory_entries,
+                }
+            )
+        )
+        return {
+            "inputs": inputs,
+            "inventory": inventory,
+            "profiles": profiles,
+            "trees": trees,
+        }
+
+    def _preflight_args(self, prepared, out_dir, *extra):
+        trees = prepared["trees"]
+        return [
+            "--mi4",
+            str(trees["mi4"]),
+            "--wp81",
+            str(trees["lumia930"]),
+            "--wp80",
+            str(trees["icon"]),
+            "--inputs",
+            str(prepared["inputs"]),
+            "--inventory",
+            str(prepared["inventory"]),
+            "--out-dir",
+            str(out_dir),
+            *extra,
+        ]
+
+    def _run_preflight(self, prepared, argv):
+        with mock.patch.dict(
+            build_preflight.PROFILE_BY_NAME, prepared["profiles"], clear=True
+        ):
+            return run_cli(build_preflight, argv)
 
     def test_preflight_requires_review_and_never_assembles_image(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            mi4, wp81, wp80 = self._trees(root)
+            prepared = self._trees(root)
             out_dir = root / "build"
-            base_args = [
-                "--mi4",
-                str(mi4),
-                "--wp81",
-                str(wp81),
-                "--wp80",
-                str(wp80),
-                "--out-dir",
-                str(out_dir),
-            ]
-            code, stdout, stderr = run_cli(build_preflight, base_args)
+            base_args = self._preflight_args(prepared, out_dir)
+            code, stdout, stderr = self._run_preflight(prepared, base_args)
             self.assertEqual(code, 1)
             self.assertIn("review-required", stdout)
             report = json.loads((out_dir / "preflight.json").read_text())
@@ -357,8 +459,8 @@ class BuildPreflightTests(unittest.TestCase):
             self.assertFalse(report["device_writes_performed"])
             self.assertTrue(report["review_items"])
 
-            code, stdout, stderr = run_cli(
-                build_preflight, base_args + ["--compatibility-reviewed"]
+            code, stdout, stderr = self._run_preflight(
+                prepared, base_args + ["--compatibility-reviewed"]
             )
             self.assertEqual(code, 0, stdout + stderr)
             self.assertIn("preflight-ok", stdout)
@@ -370,31 +472,40 @@ class BuildPreflightTests(unittest.TestCase):
     def test_preflight_blocks_missing_sidecar_and_bad_write_plan(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            mi4, wp81, wp80 = self._trees(root)
+            prepared = self._trees(root)
+            mi4 = prepared["trees"]["mi4"]
             (mi4.parent / "t10.wp80-extract.json").unlink()
             out_dir = root / "build"
-            code, stdout, stderr = run_cli(
-                build_preflight,
-                [
-                    "--mi4",
-                    str(mi4),
-                    "--wp81",
-                    str(wp81),
-                    "--wp80",
-                    str(wp80),
-                    "--out-dir",
-                    str(out_dir),
-                    "--compatibility-reviewed",
-                ],
+            code, stdout, stderr = self._run_preflight(
+                prepared,
+                self._preflight_args(
+                    prepared, out_dir, "--compatibility-reviewed"
+                ),
             )
             self.assertEqual(code, 1)
             self.assertIn("blocked", stdout)
             report = json.loads((out_dir / "preflight.json").read_text())
             self.assertTrue(any("sidecar is missing" in item for item in report["blockers"]))
 
+            # Input inventory and source input violations are also blocking.
+            prepared = self._trees(root)
+            prepared["inventory"].unlink()
+            code, stdout, stderr = self._run_preflight(
+                prepared,
+                self._preflight_args(
+                    prepared, out_dir, "--compatibility-reviewed"
+                ),
+            )
+            self.assertEqual(code, 1)
+            report = json.loads((out_dir / "preflight.json").read_text())
+            self.assertTrue(
+                any("input inventory manifest" in item for item in report["blockers"])
+            )
+
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            mi4, wp81, wp80 = self._trees(root)
+            prepared = self._trees(root)
+            trees = prepared["trees"]
             target, gpt = make_target(root)
             plan = root / "plan.json"
             plan.write_text(json.dumps([range_for(gpt, "MainOS")]))
@@ -406,17 +517,11 @@ class BuildPreflightTests(unittest.TestCase):
                 (mi4_efi / name).write_bytes(b"prov")
                 (target_efi / name).write_bytes(b"prov")
             out_dir = root / "build2"
-            code, stdout, stderr = run_cli(
-                build_preflight,
-                [
-                    "--mi4",
-                    str(mi4),
-                    "--wp81",
-                    str(wp81),
-                    "--wp80",
-                    str(wp80),
-                    "--out-dir",
-                    str(out_dir),
+            code, stdout, stderr = self._run_preflight(
+                prepared,
+                self._preflight_args(
+                    prepared,
+                    out_dir,
                     "--compatibility-reviewed",
                     "--target-ffu",
                     str(target),
@@ -426,7 +531,7 @@ class BuildPreflightTests(unittest.TestCase):
                     str(mi4_efi),
                     "--target-efiesp",
                     str(target_efi),
-                ],
+                ),
             )
             self.assertEqual(code, 0, stdout + stderr)
             report = json.loads((out_dir / "preflight.json").read_text())
@@ -435,28 +540,112 @@ class BuildPreflightTests(unittest.TestCase):
 
             bad_plan = root / "bad-plan.json"
             bad_plan.write_text(json.dumps([range_for(gpt, "PERSIST")]))
-            code, stdout, stderr = run_cli(
-                build_preflight,
-                [
-                    "--mi4",
-                    str(mi4),
-                    "--wp81",
-                    str(wp81),
-                    "--wp80",
-                    str(wp80),
-                    "--out-dir",
-                    str(out_dir),
+            code, stdout, stderr = self._run_preflight(
+                prepared,
+                self._preflight_args(
+                    prepared,
+                    out_dir,
                     "--compatibility-reviewed",
                     "--target-ffu",
                     str(target),
                     "--plan",
                     str(bad_plan),
-                ],
+                ),
             )
             self.assertEqual(code, 1)
             report = json.loads((out_dir / "preflight.json").read_text())
             self.assertEqual(report["status"], "blocked")
             self.assertTrue(any("protected partition" in b for b in report["blockers"]))
+
+    def test_preflight_blocks_unverified_mismatched_and_modified_provenance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            prepared = self._trees(root)
+            trees = prepared["trees"]
+            out_dir = root / "build"
+            sidecars = {
+                name: tree.parent / f"{tree.name}.wp80-extract.json"
+                for name, tree in trees.items()
+            }
+            original_sidecars = {
+                name: path.read_text() for name, path in sidecars.items()
+            }
+
+            # Literal "unverified" sidecar hashes must block every tree.
+            for name, path in sidecars.items():
+                metadata = json.loads(path.read_text())
+                metadata["input"]["sha256"] = "unverified"
+                metadata["input"]["sha1"] = "unverified"
+                metadata["input"]["size"] = "unverified"
+                path.write_text(json.dumps(metadata))
+            code, stdout, stderr = self._run_preflight(
+                prepared,
+                self._preflight_args(
+                    prepared, out_dir, "--compatibility-reviewed"
+                ),
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("blocked", stdout)
+            report = json.loads((out_dir / "preflight.json").read_text())
+            self.assertTrue(
+                any("SHA-256 is missing or malformed" in item for item in report["blockers"])
+            )
+            self.assertTrue(
+                any("input size is invalid" in item for item in report["blockers"])
+            )
+            for name, path in sidecars.items():
+                path.write_text(original_sidecars[name])
+
+            # Sidecar hash must match the inventory and the real source input.
+            metadata = json.loads(sidecars["mi4"].read_text())
+            metadata["input"]["sha256"] = "0" * 64
+            sidecars["mi4"].write_text(json.dumps(metadata))
+            code, stdout, stderr = self._run_preflight(
+                prepared,
+                self._preflight_args(
+                    prepared, out_dir, "--compatibility-reviewed"
+                ),
+            )
+            self.assertEqual(code, 1)
+            report = json.loads((out_dir / "preflight.json").read_text())
+            self.assertTrue(
+                any("does not match input inventory" in item for item in report["blockers"])
+            )
+            sidecars["mi4"].write_text(original_sidecars["mi4"])
+
+            # Editing a file in an extracted tree invalidates its digest.
+            modified = trees["icon"] / "Windows/System32/ntoskrnl.exe"
+            original_kernel = modified.read_bytes()
+            modified.write_bytes(original_kernel + b"tampered")
+            code, stdout, stderr = self._run_preflight(
+                prepared,
+                self._preflight_args(
+                    prepared, out_dir, "--compatibility-reviewed"
+                ),
+            )
+            self.assertEqual(code, 1)
+            report = json.loads((out_dir / "preflight.json").read_text())
+            self.assertTrue(
+                any("tree integrity check failed" in item for item in report["blockers"])
+            )
+            modified.write_bytes(original_kernel)
+
+            # Replacing the source input changes its hashes and blocks preflight.
+            input_path = prepared["inputs"] / "lumia930.ffu"
+            original_input = input_path.read_bytes()
+            input_path.write_bytes(original_input + b"x")
+            code, stdout, stderr = self._run_preflight(
+                prepared,
+                self._preflight_args(
+                    prepared, out_dir, "--compatibility-reviewed"
+                ),
+            )
+            self.assertEqual(code, 1)
+            report = json.loads((out_dir / "preflight.json").read_text())
+            self.assertTrue(
+                any("source input SHA-256" in item for item in report["blockers"])
+            )
+            input_path.write_bytes(original_input)
 
 
 if __name__ == "__main__":

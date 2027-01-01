@@ -2,8 +2,14 @@
 
 Follows the FFU layout used by scripts/ffu2img.py and scripts/rntfs.py, with
 bounds and integrity checks so truncated or malformed inputs fail clearly
-before any extraction. Only forward (method 0) block descriptors are
-supported; other descriptor methods raise FFUError.
+before any extraction.
+
+Descriptor methods 0 (from disk start) and 2 (from disk end) are supported.
+End-relative descriptors require independently verified disk capacity: either
+an explicit ``disk_size`` argument (build.sh passes 10737418240 for the Mi 4
+FFU) or the manifest ``[Store]`` ``SectorSize * MinSectorCount`` geometry.
+Overlapping descriptor writes follow the reference reader semantics: writes
+are applied in stream order and later writes replace earlier mappings.
 """
 
 from __future__ import annotations
@@ -110,13 +116,16 @@ class GPTInfo:
 class FFUReader:
     """Open an FFU file read-only and expose its virtual disk and metadata."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(
+        self, path: str | Path, *, disk_size: Optional[int] = None
+    ) -> None:
         self.path = Path(path)
         try:
             self._file = self.path.open("rb")
         except OSError as exc:
             raise FFUError(f"cannot open FFU {path}: {exc}") from exc
         self.file_size = os.fstat(self._file.fileno()).st_size
+        self.requested_disk_size = disk_size
         self.block_size_header = 0
         self.block_size = 0
         self.header = {}
@@ -124,9 +133,15 @@ class FFUReader:
         self.security = {}
         self.manifest_bytes = b""
         self.manifest_fields: Dict[str, str] = {}
+        self.manifest_disk_size: Optional[int] = None
+        self.disk_capacity_bytes: int = 0
+        self.disk_capacity_source: str = "unresolved"
+        self.overlapping_writes = 0
+        self.overlap_samples: List[Tuple[int, int, int]] = []
         self.data_offset = 0
         self.block_map: Dict[int, int] = {}
         self.total_data_blocks = 0
+        self._total_disk_blocks = 0
         try:
             self._parse()
         except Exception:
@@ -229,6 +244,7 @@ class FFUReader:
         if lw > 256 * 1024 * 1024 or lv > 256 * 1024 * 1024:
             self._fail("write descriptor or validation length is unreasonably large")
         self.block_size = bs
+        self.manifest_disk_size = self._manifest_disk_size()
         self.security = {
             "update_type": update_type,
             "major": major,
@@ -255,7 +271,7 @@ class FFUReader:
 
         position = 0
         stream_block = 0
-        reverse_entries: List[Tuple[int, int, int]] = []
+        writes: List[Tuple[int, int, int, int]] = []
         for group_index in range(nw):
             if position + 8 > len(descriptor_data):
                 self._fail(f"write descriptor group {group_index} is truncated")
@@ -265,7 +281,7 @@ class FFUReader:
             position += 8
             if entry_count > 1_000_000 or block_count > 100_000_000:
                 self._fail("write descriptor group has an invalid count")
-            for _entry_index in range(entry_count):
+            for entry_index in range(entry_count):
                 if position + 8 > len(descriptor_data):
                     self._fail(
                         f"write descriptor group {group_index} is truncated"
@@ -274,58 +290,137 @@ class FFUReader:
                     "<II", descriptor_data, position
                 )
                 position += 8
-                if method == 0:
-                    for offset in range(block_count):
-                        target = block_index + offset
-                        if target in self.block_map:
-                            self._fail(
-                                f"virtual block {target} is mapped more than once"
-                            )
-                        self.block_map[target] = stream_block + offset
-                elif method == 2:
-                    reverse_entries.append(
-                        (block_index, block_count, stream_block)
-                    )
-                else:
+                if method not in (0, 2):
                     self._fail(
                         f"unsupported FFU block descriptor method {method}"
                     )
+                writes.append((method, block_index, block_count, stream_block))
             stream_block += block_count
         if position > len(descriptor_data):
             self._fail("write descriptors exceed their declared length")
         self.total_data_blocks = stream_block
 
-        if reverse_entries:
-            if not self.block_map:
+        has_end_relative = any(method == 2 for method, _i, _c, _s in writes)
+        explicit_size = self.requested_disk_size
+        if explicit_size is not None:
+            if isinstance(explicit_size, bool) or not isinstance(explicit_size, int):
+                self._fail("explicit disk size must be an integer")
+            if explicit_size <= 0:
+                self._fail("explicit disk size must be positive")
+            if explicit_size % self.block_size:
                 self._fail(
-                    "reverse block descriptors without a forward disk extent"
+                    "explicit disk size must be a multiple of FFU block size "
+                    f"{self.block_size}"
                 )
-            max_forward = max(self.block_map) + 1
-            for block_index, block_count, start_stream in reverse_entries:
+            if (
+                self.manifest_disk_size is not None
+                and explicit_size != self.manifest_disk_size
+            ):
+                self._fail(
+                    "explicit disk size "
+                    f"{explicit_size} does not match manifest store geometry "
+                    f"{self.manifest_disk_size}"
+                )
+            disk_capacity = explicit_size
+            capacity_source = "explicit"
+        elif self.manifest_disk_size is not None:
+            disk_capacity = self.manifest_disk_size
+            capacity_source = "manifest"
+        elif has_end_relative:
+            self._fail(
+                "end-relative FFU block descriptors require explicit disk "
+                "size or manifest [Store] SectorSize/MinSectorCount geometry"
+            )
+        else:
+            forward_highest = 0
+            for method, block_index, block_count, _stream in writes:
+                if method == 0:
+                    forward_highest = max(
+                        forward_highest, block_index + block_count
+                    )
+            disk_capacity = forward_highest * self.block_size
+            capacity_source = "forward-extent"
+
+        if disk_capacity % self.block_size:
+            self._fail("disk capacity is not aligned to FFU block size")
+        total_disk_blocks = disk_capacity // self.block_size
+        if disk_capacity and total_disk_blocks == 0:
+            self._fail("disk capacity is smaller than one FFU block")
+
+        for group_index, (method, block_index, block_count, start_stream) in enumerate(writes):
+            if method == 0:
+                first_target = block_index
+            else:
                 # Match scripts/ffu2img.py: an end-relative chunk begins at
                 # size - (ix + 1) * block_size and spans block_count blocks.
-                last = max_forward - 1 - block_index
-                first = last - block_count + 1
-                if first < 0:
-                    self._fail("reverse block descriptor is outside the disk")
-                for offset in range(block_count):
-                    target = first + offset
-                    if target in self.block_map:
-                        self._fail(
-                            f"virtual block {target} is mapped more than once"
+                first_target = total_disk_blocks - block_index - 1
+            last_target = first_target + block_count - 1
+            if block_count and (
+                first_target < 0 or last_target >= total_disk_blocks
+            ):
+                self._fail(
+                    f"write descriptor {group_index} method {method} "
+                    f"(index {block_index}, blocks {block_count}) is outside "
+                    f"disk capacity {disk_capacity} bytes "
+                    f"({capacity_source})"
+                )
+            for offset in range(block_count):
+                target = first_target + offset
+                data_block = start_stream + offset
+                if data_block >= self.total_data_blocks:
+                    self._fail(
+                        "block map references a data block out of range"
+                    )
+                if target in self.block_map:
+                    self.overlapping_writes += 1
+                    if len(self.overlap_samples) < 16:
+                        self.overlap_samples.append(
+                            (target, self.block_map[target], data_block)
                         )
-                    self.block_map[target] = start_stream + offset
+                # Last-write-wins, matching sequential writes in ffu2img.py.
+                self.block_map[target] = data_block
 
-        if self.block_map:
-            highest_data = max(self.block_map.values())
-            if highest_data >= self.total_data_blocks:
-                self._fail("block map references a data block out of range")
+        self.disk_capacity_bytes = disk_capacity
+        self.disk_capacity_source = capacity_source
+        self._total_disk_blocks = total_disk_blocks
+
+        if self.total_data_blocks:
             data_end = self.data_offset + self.total_data_blocks * self.block_size
             if data_end > self.file_size:
                 self._fail(
                     "FFU block data is truncated "
                     f"(needs {data_end} bytes, file has {self.file_size})"
                 )
+
+    def _manifest_disk_size(self) -> Optional[int]:
+        sector_text = self._manifest_value("SectorSize")
+        count_text = self._manifest_value("MinSectorCount")
+        if sector_text is None or count_text is None:
+            return None
+        try:
+            sector_size = int(sector_text.strip(), 10)
+            min_sector_count = int(count_text.strip(), 10)
+        except ValueError:
+            self._fail(
+                "manifest store geometry has non-integer SectorSize/"
+                "MinSectorCount"
+            )
+        if sector_size <= 0 or min_sector_count <= 0:
+            self._fail("manifest store geometry must be positive")
+        disk_size = sector_size * min_sector_count
+        if disk_size % self.block_size:
+            self._fail(
+                f"manifest store geometry {disk_size} bytes is not aligned to "
+                f"FFU block size {self.block_size}"
+            )
+        return disk_size
+
+    def _manifest_value(self, name: str) -> Optional[str]:
+        wanted = name.casefold()
+        for key, value in self.manifest_fields.items():
+            if key.casefold() == wanted:
+                return value
+        return None
 
     @staticmethod
     def _parse_manifest(raw: bytes) -> Dict[str, str]:
@@ -353,13 +448,11 @@ class FFUReader:
 
     @property
     def total_disk_blocks(self) -> int:
-        if not self.block_map:
-            return 0
-        return max(self.block_map) + 1
+        return self._total_disk_blocks
 
     @property
     def disk_size_bytes(self) -> int:
-        return self.total_disk_blocks * self.block_size
+        return self._total_disk_blocks * self.block_size
 
     def read(self, offset: int, size: int) -> bytes:
         if offset < 0 or size < 0:

@@ -104,7 +104,9 @@ def inspect_profile_input(
         return record
 
     try:
-        with FFUReader(path) as reader:
+        with FFUReader(
+            path, disk_size=profile.expected_disk_size_bytes
+        ) as reader:
             record["ffu"] = {
                 "header": reader.header,
                 "image_header": reader.image_header,
@@ -118,6 +120,9 @@ def inspect_profile_input(
                 "data_offset": reader.data_offset,
                 "file_size": reader.file_size,
                 "disk_size_bytes": reader.disk_size_bytes,
+                "manifest_disk_size_bytes": reader.manifest_disk_size,
+                "disk_capacity_source": reader.disk_capacity_source,
+                "overlapping_writes": reader.overlapping_writes,
             }
             try:
                 gpt = reader.read_gpt()

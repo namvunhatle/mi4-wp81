@@ -1,11 +1,17 @@
 # WP8.0 GDR3 compatibility decision — Xiaomi Mi 4 LTE
 
-**Status: BLOCKED — no real firmware inputs are present.**
+**Status: BLOCKED — no complete validated real firmware input set is present.**
 
 This document is a sanitized decision record for phase 2 of the
-[WP8.0 plan](README.md). No FFU was present in `work-wp80/inputs` when this
-revision was written, so no real compatibility measurement has been made.
-Synthetic fixture tests passing is not a compatibility result.
+[WP8.0 plan](README.md). No validated real extracted trees exist under
+`work-wp80/` in this workspace, so no real compatibility measurement has been
+made. Synthetic fixture tests passing is not a compatibility result.
+
+Real firmware metadata was probed read-only over HTTP ranges from archive.org
+candidates while correcting the input gate (see
+[Real firmware metadata probes](#real-firmware-metadata-probes)); those probes
+verified FFU geometry and the registry build schema but did not complete or
+validate a local ROM/tree and therefore are not compatibility measurements.
 
 ## Tool revision and inputs
 
@@ -19,13 +25,52 @@ Synthetic fixture tests passing is not a compatibility result.
 
 | Input | Expected identity | Build rule | Current state |
 |---|---|---|---|
-| `mi4.ffu` | W10M 10586.63, pinned SHA-1 `22a175b4…805b` | `10.0.10586.63` | Missing — hash/build not verified |
-| `lumia930.ffu` | RM-1045 WP8.1 8.10.14219.341, pinned SHA-1 `0519528e…a41` | `8.10.14219.341` | Missing — hash/build not verified |
-| `icon.ffu` | RM-927 WP8.0 GDR3 candidate donor | `8.0.10512.x` from extracted SOFTWARE metadata | Missing — provenance/build not verified |
-| `lumia1520.ffu` | Optional separate GDR3 donor profile | `8.0.10512.x` from extracted SOFTWARE metadata | Missing — not assumed compatible |
+| `mi4.ffu` | W10M 10586.63, pinned SHA-1 `22a175b4…805b`, reference disk size `10737418240` | `10.0.10586.63` from `SYSTEM\Versions` | Missing — pinned ROM/hash/build not verified; archive candidate `10586.1102.3063` is not a substitute |
+| `lumia930.ffu` | RM-1045 WP8.1 8.10.14219.341, pinned SHA-1 `0519528e…a41` | `8.10.14219.341` from `SYSTEM\Versions` | Candidate located with exact filename and matching archive SHA-1 metadata; full local file hash/extraction not completed |
+| `icon.ffu` | RM-927 WP8.0 GDR3 OS donor | exact `8.0.10521.155` from `SYSTEM\Versions` | Missing — provenance/build not verified; arbitrary 8.0 builds are rejected |
+| `lumia1520.ffu` | Optional separate GDR3 donor profile | exact `8.0.10517.150` from `SYSTEM\Versions` | Candidate build verified from real SYSTEM hive (`8.0.10517.150`) via range probe; full local ROM/tree not validated and not assumed compatible |
 
-All four inputs are reported individually as missing by the inventory command;
-no donor slot is filled with a duplicate tree.
+All four inputs are reported individually by the inventory command; no donor
+slot is filled with a duplicate tree.
+
+## Real firmware metadata probes
+
+Read-only range probes against archive.org candidates (no full local ROM set,
+no extracted full trees, no compatibility measurements):
+
+- **Lumia 1520 RM-937 `RM937_1028.3534.1343.0000_RETAIL_eu_euro1_970_00_317476_prd_signed.ffu`**
+  (1,578,237,952 bytes, archive SHA-1 metadata `665400710b…66f8`): manifest
+  `[Store]` has `SectorSize = 512`, `MinSectorCount = 20971520`
+  (10,737,418,240 bytes), matching `build.sh`'s Mi 4 explicit size. Real FFU
+  descriptors use methods 0 and 2, have 12,035 data blocks and three
+  overlapping GPT/backup-GPT rewrites (last-write-wins). Real
+  `SYSTEM\Versions` values: `MajorVersion=8`, `MinorVersion=00`,
+  `ParentBranchBuild=10517`, `BuildNumber=150`, `Label=WP8_CXE_GDR3` ->
+  **`8.0.10517.150`**. Real `SOFTWARE\Microsoft\Windows NT\CurrentVersion`
+  contains stale WinPE `6.0.6001.16437`; EFIESP `mobilestartup.efi` PE product
+  version is `6.2.9200.16672`. Neither is the WP OS build.
+- **Lumia 930 RM-1045 `RM1045_02540.00019.15234.50006_RETAIL_prod_signed_1012_02699D_000-DE.ffu`**
+  (1,867,382,784 bytes, archive SHA-1 metadata
+  `0519528ec2a9757f54946858afa3d2f248a60a41`, matching the pinned hash):
+  manifest `[Store]` has `SectorSize = 512`, `MinSectorCount = 25165824`
+  (12,884,901,888 bytes), 14,240 data blocks and three overlapping rewrites.
+  Real `SYSTEM\Versions` values: `MajorVersion=8`, `MinorVersion=10`,
+  `ParentBranchBuild=14219`, `BuildNumber=341`, `Label=WPB_CXE_R1` ->
+  **`8.10.14219.341`**.
+- **HP Elite x3 MR5 W10M** `MR5_Elite_x3-retail-0002.0000.0037.0001-signed_0002.0000.0037.0001.ffu`:
+  manifest `OSVersion = 8.15.14393.953` differs from real
+  `SYSTEM\Versions` (`MajorVersion=10`, `MinorVersion=0`,
+  `ParentBranchBuild=14393`, `BuildNumber=953` -> **`10.0.14393.953`**),
+  confirming WP10 uses the same `SYSTEM\Versions` layout.
+- **Xiaomi Mi 4 W10M `10586.1102.3063.Retail.zip`** (archive SHA-1
+  `1c277b4b…12f2`): contains build `10586.1102`, not pinned `10586.63`; its
+  FFU manifest `[Store]` gives `SectorSize = 512`,
+  `MinSectorCount = 20971520` -> 10,737,418,240 bytes and `OSVersion` field
+  `8.15.13053.0` (not the OS build). It is not accepted for `mi4.ffu`.
+
+The partial local artifacts/probe caches stay under ignored `work-wp80/`;
+no raw firmware or device identifiers are committed. Full local SHA-1 and
+complete tree extraction remain required before any real measurement.
 
 ## Reproduction commands
 
@@ -80,18 +125,22 @@ is reviewed. In particular, unresolved questions are:
 
 ## Next experiment
 
-1. Supply `mi4.ffu`, `lumia930.ffu` and `icon.ffu` (or evaluate
-   `lumia1520.ffu` as its own profile) under `work-wp80/inputs`.
+1. Supply complete local `mi4.ffu`, `lumia930.ffu` and `icon.ffu` (or evaluate
+   a complete local `lumia1520.ffu` `8.0.10517.150` as its own profile) under
+   `work-wp80/inputs`. Verify local SHA-1 hashes against the pinned hashes for
+   Mi 4/Lumia 930; do not substitute the Mi 4 `10586.1102` archive candidate.
 2. Run `input_inventory.py` and inspect the manifest for missing, mismatched,
-   truncated or wrong-version inputs before extraction.
+   truncated, invalid-geometry or wrong-version inputs before extraction.
 3. Run `extract_inputs.py`; confirm each published tree is linked to its input
-   hash and extracted build, and inspect extraction diagnostics.
+   hash, exact `SYSTEM\Versions` build and recorded tree integrity digest, and
+   inspect extraction diagnostics.
 4. Run `compare_drivers.py` and `evidence_report.py`; reconcile the WP8.1
    control and per-device blockers, distinguishing missing symbols, unavailable
    providers and unexamined dependencies.
 5. Only after boot-critical dependencies are explained may phase 3 offline
    image assembly be evaluated. The separate `wp80/build_preflight.py`
    entry point, [write guard](BUILD_GUARDS.md) and battery provisioning check
-   are ready to validate proposed inputs/plans; they never assemble or flash
-   an image. No physical device write or flash is authorized by this
-   document.
+   are ready to validate proposed inputs/plans; preflight now binds sidecar
+   hashes to the input inventory/source FFU and re-verifies extracted tree
+   content. They never assemble or flash an image. No physical device write or
+   flash is authorized by this document.

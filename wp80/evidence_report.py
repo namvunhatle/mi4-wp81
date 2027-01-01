@@ -82,18 +82,16 @@ def _system_hive(root: Path, role: str) -> Path:
     return system_hive
 
 
-def _software_build(root: Path) -> Dict[str, Any]:
-    software = _find_ci(
-        root, ["windows", "system32", "config", "software"]
-    )
-    if software is None or not software.is_file():
+def _system_build(root: Path) -> Dict[str, Any]:
+    system = _find_ci(root, ["windows", "system32", "config", "system"])
+    if system is None or not system.is_file():
         return {
             "build": None,
             "build_tuple": None,
             "registry_key_found": False,
-            "error": "SOFTWARE registry hive is missing",
+            "error": "SYSTEM registry hive is missing",
         }
-    return extract_os_build(software)
+    return extract_os_build(system)
 
 
 def build_evidence(
@@ -109,7 +107,7 @@ def build_evidence(
         "wp81": _require_tree(wp81_arg, "wp81"),
         "wp80": _require_tree(wp80_arg, "wp80"),
     }
-    builds = {key: _software_build(root) for key, root in roots.items()}
+    builds = {key: _system_build(root) for key, root in roots.items()}
     scans = {key: scan_binaries(root) for key, root in roots.items()}
     ownership = {
         "scans": scans,

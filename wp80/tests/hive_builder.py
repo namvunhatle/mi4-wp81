@@ -165,7 +165,39 @@ def hive_bytes(root: Dict[str, Any]) -> bytes:
     return bytes(header) + bytes(builder.bin)
 
 
-def software_hive(build: str = "8.0.10512.142", extra: Dict[str, Any] = None) -> bytes:
+def versions_values(build: str = "8.0.10521.155") -> Dict[str, Any]:
+    parts = [int(part) for part in build.split(".")]
+    while len(parts) < 4:
+        parts.append(0)
+    major, minor, parent_build, revision = parts[:4]
+    minor_text = f"{minor:02d}" if major == 8 else str(minor)
+    return {
+        "Builder": "wpbldlab",
+        "BuildNumber": str(revision),
+        "Label": "TEST_LABEL",
+        "MajorVersion": str(major),
+        "MinorVersion": minor_text,
+        "ParentBranchBuild": str(parent_build),
+        "QFELevel": str(parent_build),
+        "TimeStamp": "20131007-1506",
+    }
+
+
+def system_versions_hive(
+    build: str = "8.0.10521.155", extra: Dict[str, Any] = None
+) -> bytes:
+    values = versions_values(build)
+    if extra:
+        values.update(extra)
+    return hive_bytes(
+        {
+            "name": "ROOT",
+            "subkeys": {"Versions": {"values": values}},
+        }
+    )
+
+
+def software_hive(build: str = "6.0.6001.16437", extra: Dict[str, Any] = None) -> bytes:
     values = {"CurrentVersion": build}
     if extra:
         values.update(extra)

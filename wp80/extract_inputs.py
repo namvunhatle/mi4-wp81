@@ -11,9 +11,11 @@ or stale trees are never published or reused.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sys
 import uuid
@@ -127,6 +129,89 @@ def extract_main_tree(
         raw.close()
 
 
+TREE_HASH_CHUNK = 1024 * 1024
+
+
+def tree_integrity(tree_root: Path) -> Dict[str, Any]:
+    """Return a deterministic digest over all files in an extracted tree."""
+    root = Path(tree_root)
+    if not root.is_dir():
+        raise ExtractionError(f"extracted tree directory is missing: {root}")
+    digest = hashlib.sha256()
+    file_count = 0
+    total_bytes = 0
+    entries: List[Tuple[str, Path]] = []
+    try:
+        for path in root.rglob("*"):
+            if path.is_symlink():
+                raise ExtractionError(f"extracted tree contains a symlink: {path}")
+            if path.is_file():
+                entries.append((path.relative_to(root).as_posix(), path))
+    except OSError as exc:
+        raise ExtractionError(f"cannot walk extracted tree {root}: {exc}") from exc
+    for relative, path in sorted(entries, key=lambda item: item[0]):
+        file_hash = hashlib.sha256()
+        size = 0
+        try:
+            with path.open("rb") as handle:
+                while True:
+                    chunk = handle.read(TREE_HASH_CHUNK)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    file_hash.update(chunk)
+        except OSError as exc:
+            raise ExtractionError(
+                f"cannot hash extracted file {path}: {exc}"
+            ) from exc
+        digest.update(relative.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(size).encode("ascii"))
+        digest.update(b"\0")
+        digest.update(file_hash.hexdigest().encode("ascii"))
+        digest.update(b"\n")
+        file_count += 1
+        total_bytes += size
+    return {
+        "algorithm": "sha256",
+        "digest": digest.hexdigest(),
+        "file_count": file_count,
+        "total_bytes": total_bytes,
+    }
+
+
+def verify_tree_integrity(
+    tree_root: Path, expected: Any
+) -> Dict[str, Any]:
+    """Recompute and check the tree digest recorded in an extraction sidecar."""
+    if not isinstance(expected, dict):
+        raise ExtractionError("tree integrity metadata is missing or malformed")
+    if expected.get("algorithm") != "sha256":
+        raise ExtractionError(
+            f"unsupported tree integrity algorithm: {expected.get('algorithm')!r}"
+        )
+    recorded_digest = expected.get("digest")
+    if not isinstance(recorded_digest, str) or not re.fullmatch(
+        r"[0-9a-f]{64}", recorded_digest
+    ):
+        raise ExtractionError(
+            f"tree integrity digest is missing or malformed: {recorded_digest!r}"
+        )
+    actual = tree_integrity(tree_root)
+    if actual["digest"] != recorded_digest:
+        raise ExtractionError(
+            "extracted tree content changed: tree integrity digest "
+            f"{actual['digest']} does not match recorded {recorded_digest}"
+        )
+    for field in ("file_count", "total_bytes"):
+        if field in expected and expected[field] != actual[field]:
+            raise ExtractionError(
+                f"extracted tree {field} changed: {actual[field]} "
+                f"does not match recorded {expected[field]}"
+            )
+    return actual
+
+
 def validate_tree(tree_root: Path, profile: InputProfile) -> Dict[str, Any]:
     system32 = _find_ci(tree_root, ["windows", "system32"])
     if system32 is None or not system32.is_dir():
@@ -167,7 +252,7 @@ def validate_tree(tree_root: Path, profile: InputProfile) -> Dict[str, Any]:
         raise ExtractionError(
             f"SOFTWARE registry hive is unreadable: {exc}"
         ) from exc
-    build = extract_os_build(software_hive)
+    build = extract_os_build(system_hive)
     match, message = profile.matches_build(build["build_tuple"])
     if not match:
         raise ExtractionError(
@@ -218,6 +303,13 @@ def _existing_extraction_ok(
         validation = validate_tree(tree_path, profile)
     except ExtractionError as exc:
         return False, None, f"existing extraction validation failed: {exc}"
+    tree_meta = metadata.get("tree", {})
+    try:
+        verify_tree_integrity(
+            tree_path, tree_meta.get("integrity") if isinstance(tree_meta, dict) else None
+        )
+    except ExtractionError as exc:
+        return False, None, f"existing extraction tree integrity check failed: {exc}"
     expected_build = metadata.get("build", {}).get("observed")
     if expected_build and validation["build_observed"] != expected_build:
         return False, None, "existing extraction build changed"
@@ -310,7 +402,9 @@ def extract_profile(
     try:
         work_dir.mkdir(parents=True, exist_ok=True)
         stage_root.mkdir(parents=True, exist_ok=False)
-        with FFUReader(input_path) as reader:
+        with FFUReader(
+            input_path, disk_size=profile.expected_disk_size_bytes
+        ) as reader:
             gpt = reader.read_gpt()
             by_name = {part.name.casefold(): part for part in gpt.partitions}
             partitions: Dict[str, GPTPartition] = {}
@@ -333,6 +427,12 @@ def extract_profile(
             stage_dumps / "MainOS.ntfs", stage_tree, stage_idx
         )
         validation = validate_tree(stage_tree, profile)
+        integrity = tree_integrity(stage_tree)
+        if integrity["file_count"] != tree_stats["file_count"]:
+            raise ExtractionError(
+                "extracted tree file count changed after extraction: "
+                f"{integrity['file_count']} != {tree_stats['file_count']}"
+            )
 
         metadata = {
             "schema": 1,
@@ -369,6 +469,7 @@ def extract_profile(
                 "driver_sys_count": validation["driver_sys_count"],
                 "system_hive_bytes": validation["system_hive_bytes"],
                 "software_hive_bytes": validation["software_hive_bytes"],
+                "integrity": integrity,
             },
             "dumps": {
                 "MainOS": f"dumps/{profile.name}/MainOS.ntfs",

@@ -23,11 +23,11 @@ class FFUTests(unittest.TestCase):
             callback(path)
 
     def test_reads_header_manifest_gpt_and_partition_data(self):
-        ffu = synthetic_ffu("8.0.10512.142")
+        ffu = synthetic_ffu("8.0.10521.155")
 
         def check(path: Path):
             with FFUReader(path) as reader:
-                self.assertEqual(reader.manifest_fields["OSVersion"], "8.0.10512.142")
+                self.assertEqual(reader.manifest_fields["OSVersion"], "8.0.10521.155")
                 self.assertEqual(
                     reader.manifest_fields["PlatformId"], "Qualcomm MSM8974"
                 )
@@ -55,7 +55,7 @@ class FFUTests(unittest.TestCase):
         self._write_read_ffu(ffu, check)
 
     def test_truncated_ffu_is_rejected(self):
-        ffu = synthetic_ffu("8.0.10512.142")
+        ffu = synthetic_ffu("8.0.10521.155")
 
         def check(path: Path):
             with self.assertRaises(FFUError):
@@ -64,7 +64,7 @@ class FFUTests(unittest.TestCase):
         self._write_read_ffu(ffu[: len(ffu) // 2], check)
 
     def test_corrupt_gpt_crc_is_rejected(self):
-        ffu = bytearray(synthetic_ffu("8.0.10512.142"))
+        ffu = bytearray(synthetic_ffu("8.0.10521.155"))
         # Flip one byte in the primary GPT header CRC field region.
         header_offset = 4096 * 3 + 512
         ffu[header_offset + 20] ^= 0xFF
@@ -88,7 +88,7 @@ class FFUTests(unittest.TestCase):
         self._write_read_ffu(ffu, check)
 
     def test_unsupported_descriptor_method_is_rejected(self):
-        ffu = bytearray(synthetic_ffu("8.0.10512.142"))
+        ffu = bytearray(synthetic_ffu("8.0.10521.155"))
         # The descriptor group entry (method=0, ix=0) is 24 bytes after the
         # security header begins (248 bytes).
         security_offset = None
@@ -128,7 +128,7 @@ class FFUTests(unittest.TestCase):
         self._write_read_ffu(bytes(ffu), check)
 
     def test_inconsistent_backup_gpt_is_reported_not_crashing(self):
-        ffu = bytearray(synthetic_ffu("8.0.10512.142"))
+        ffu = bytearray(synthetic_ffu("8.0.10521.155"))
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "input.ffu"
             path.write_bytes(bytes(ffu))
@@ -147,6 +147,172 @@ class FFUTests(unittest.TestCase):
             with FFUReader(path) as reader:
                 gpt2 = reader.read_gpt()
                 self.assertTrue(gpt2.backup_present is False or gpt2.backup_consistent is False)
+
+    def test_end_relative_block_uses_verified_capacity(self):
+        block_size_kb = 4
+        block_size = block_size_kb * 1024
+        payload = b"".join(
+            bytes([index + 1]) * block_size for index in range(4)
+        )
+        groups = [(3, [(0, 0)]), (1, [(2, 0)])]
+        store_manifest = (
+            "OSVersion=8.0.10521.155\n"
+            "[Store]\n"
+            "SectorSize = 512\n"
+            "MinSectorCount = 32\n"
+        )
+        ffu_with_manifest = build_ffu(
+            block_size_kb=block_size_kb,
+            payload=payload,
+            descriptor_groups=groups,
+            manifest=store_manifest,
+        )
+        ffu_without_geometry = build_ffu(
+            block_size_kb=block_size_kb,
+            payload=payload,
+            descriptor_groups=groups,
+            manifest="OSVersion=8.0.10521.155\n",
+        )
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "manifest.ffu"
+            path.write_bytes(ffu_with_manifest)
+            with FFUReader(path) as reader:
+                self.assertEqual(reader.disk_capacity_source, "manifest")
+                self.assertEqual(reader.disk_size_bytes, 4 * block_size)
+                self.assertEqual(reader.read(0, len(payload)), payload)
+                self.assertEqual(reader.block_map[3], 3)
+
+            path.write_bytes(ffu_without_geometry)
+            with self.assertRaisesRegex(FFUError, "end-relative"):
+                FFUReader(path)
+            with FFUReader(path, disk_size=4 * block_size) as reader:
+                self.assertEqual(reader.disk_capacity_source, "explicit")
+                self.assertEqual(reader.read(0, len(payload)), payload)
+
+    def test_sparse_ffu_reads_unmapped_blocks_as_zero(self):
+        block_size_kb = 4
+        block_size = block_size_kb * 1024
+        payload = b"A" * block_size + b"B" * block_size
+        ffu = build_ffu(
+            block_size_kb=block_size_kb,
+            payload=payload,
+            descriptor_groups=[(1, [(0, 0)]), (1, [(0, 5)])],
+            manifest="OSVersion=8.0.10521.155\n",
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "sparse.ffu"
+            path.write_bytes(ffu)
+            with FFUReader(path, disk_size=8 * block_size) as reader:
+                self.assertEqual(reader.total_data_blocks, 2)
+                self.assertEqual(reader.total_disk_blocks, 8)
+                self.assertEqual(reader.disk_size_bytes, 8 * block_size)
+                self.assertEqual(reader.read(0, block_size), b"A" * block_size)
+                self.assertEqual(
+                    reader.read(block_size, 4 * block_size),
+                    b"\0" * (4 * block_size),
+                )
+                self.assertEqual(
+                    reader.read(5 * block_size, block_size), b"B" * block_size
+                )
+                self.assertEqual(
+                    reader.read(6 * block_size, 2 * block_size),
+                    b"\0" * (2 * block_size),
+                )
+
+    def test_multiple_block_and_multiple_location_descriptors(self):
+        block_size_kb = 4
+        block_size = block_size_kb * 1024
+        payload = b"".join(
+            bytes([index + 1]) * block_size for index in range(3)
+        )
+        manifest = (
+            "[Store]\nSectorSize = 512\nMinSectorCount = 64\n"
+        )
+        ffu = build_ffu(
+            block_size_kb=block_size_kb,
+            payload=payload,
+            descriptor_groups=[(3, [(0, 0), (0, 5)])],
+            manifest=manifest,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "multi.ffu"
+            path.write_bytes(ffu)
+            with FFUReader(path) as reader:
+                self.assertEqual(reader.disk_size_bytes, 8 * block_size)
+                self.assertEqual(reader.read(0, len(payload)), payload)
+                self.assertEqual(reader.read(5 * block_size, len(payload)), payload)
+                self.assertEqual(
+                    reader.read(3 * block_size, 2 * block_size),
+                    b"\0" * (2 * block_size),
+                )
+                self.assertEqual(reader.overlapping_writes, 0)
+
+    def test_overlapping_writes_follow_last_write_wins(self):
+        block_size_kb = 4
+        block_size = block_size_kb * 1024
+        payload = b"".join(
+            bytes([index + 1]) * block_size for index in range(4)
+        )
+        manifest = "[Store]\nSectorSize = 512\nMinSectorCount = 24\n"
+        ffu = build_ffu(
+            block_size_kb=block_size_kb,
+            payload=payload,
+            descriptor_groups=[(2, [(0, 0)]), (2, [(0, 1)])],
+            manifest=manifest,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "overlap.ffu"
+            path.write_bytes(ffu)
+            with FFUReader(path) as reader:
+                self.assertEqual(reader.disk_size_bytes, 3 * block_size)
+                self.assertEqual(reader.overlapping_writes, 1)
+                self.assertEqual(reader.read(0, block_size), bytes([1]) * block_size)
+                self.assertEqual(reader.read(block_size, block_size), bytes([3]) * block_size)
+                self.assertEqual(reader.read(2 * block_size, block_size), bytes([4]) * block_size)
+
+    def test_end_relative_multiblock_and_invalid_geometry(self):
+        block_size_kb = 4
+        block_size = block_size_kb * 1024
+        payload = b"X" * block_size + b"Y" * block_size
+        manifest = "[Store]\nSectorSize = 512\nMinSectorCount = 64\n"
+        valid = build_ffu(
+            block_size_kb=block_size_kb,
+            payload=payload,
+            descriptor_groups=[(2, [(2, 1)])],
+            manifest=manifest,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "valid.ffu"
+            path.write_bytes(valid)
+            with FFUReader(path) as reader:
+                self.assertEqual(reader.read(6 * block_size, 2 * block_size), payload)
+
+            bad_method0 = build_ffu(
+                block_size_kb=block_size_kb,
+                payload=payload[:block_size],
+                descriptor_groups=[(1, [(0, 9)])],
+                manifest=manifest,
+            )
+            path.write_bytes(bad_method0)
+            with self.assertRaisesRegex(FFUError, "outside disk capacity"):
+                FFUReader(path)
+
+            path.write_bytes(valid)
+            with self.assertRaisesRegex(FFUError, "does not match manifest"):
+                FFUReader(path, disk_size=10 * block_size)
+            with self.assertRaisesRegex(FFUError, "multiple of FFU block size"):
+                FFUReader(path, disk_size=1024)
+
+            misaligned_manifest = build_ffu(
+                block_size_kb=block_size_kb,
+                payload=payload[:block_size],
+                descriptor_groups=[(1, [(0, 0)])],
+                manifest="[Store]\nSectorSize = 512\nMinSectorCount = 1\n",
+            )
+            path.write_bytes(misaligned_manifest)
+            with self.assertRaisesRegex(FFUError, "not aligned"):
+                FFUReader(path)
 
 
 if __name__ == "__main__":

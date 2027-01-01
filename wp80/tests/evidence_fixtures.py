@@ -5,12 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, Optional
 
-from hive_builder import REG_MULTI_SZ, hive_bytes, software_hive
+from hive_builder import REG_MULTI_SZ, hive_bytes, software_hive, versions_values
 from pe_builder import build_pe
 
 
 def evidence_system_hive(
     *,
+    build: str = "8.0.10521.155",
     include_extra_service: bool = False,
     include_disk: bool = True,
     include_device_id: bool = True,
@@ -104,6 +105,7 @@ def evidence_system_hive(
                         "DeviceIds": {"subkeys": device_ids},
                     }
                 },
+                "Versions": {"values": versions_values(build)},
             },
         }
     )
@@ -112,7 +114,7 @@ def evidence_system_hive(
 def make_evidence_tree(
     root: Path,
     *,
-    build: str = "8.0.10512.142",
+    build: str = "8.0.10521.155",
     wdf_version: str = "1.13.0.0",
     drivers: Optional[Dict[str, bytes]] = None,
     catalog_files: Optional[Dict[str, bytes]] = None,
@@ -122,11 +124,12 @@ def make_evidence_tree(
 ) -> Path:
     files: Dict[str, bytes] = {
         "Windows/System32/config/system": evidence_system_hive(
+            build=build,
             include_extra_service=include_extra_service,
             include_disk=include_disk,
             include_device_id=include_device_id,
         ),
-        "Windows/System32/config/software": software_hive(build),
+        "Windows/System32/config/software": software_hive("6.0.6001.16437"),
         "Windows/System32/ntoskrnl.exe": build_pe(exports=[("Foo", 1, None)]),
         "Windows/System32/Drivers/wdf01000.sys": build_pe(
             version_fields={"FileVersion": wdf_version}

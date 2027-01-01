@@ -16,6 +16,8 @@ from hive_builder import (  # noqa: E402
     REG_QWORD,
     hive_bytes,
     software_hive,
+    system_versions_hive,
+    versions_values,
 )
 from profiles import (  # noqa: E402
     PROFILE_BY_NAME,
@@ -59,47 +61,83 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("Microsoft", paths)
         self.assertIn("Microsoft\\Café", paths)
 
-    def test_os_build_full_and_split_metadata(self):
-        build = extract_os_build(software_hive("8.0.10512.142"))
-        self.assertEqual(build["build"], "8.0.10512.142")
-        self.assertEqual(build["build_tuple"], (8, 0, 10512, 142))
-
-        split = hive_bytes(
+    def test_real_wp_system_versions_schema(self):
+        # Values observed in a real Lumia 1520 GDR3 SYSTEM hive.
+        gdr3 = hive_bytes(
             {
                 "name": "ROOT",
                 "subkeys": {
-                    "Microsoft": {
-                        "subkeys": {
-                            "Windows NT": {
-                                "subkeys": {
-                                    "CurrentVersion": {
-                                        "values": {
-                                            "CurrentVersion": "10.0",
-                                            "CurrentBuildNumber": "10586",
-                                            "UBR": 63,
-                                        }
-                                    }
-                                }
-                            }
+                    "Versions": {
+                        "values": {
+                            "Builder": "wpbldlab",
+                            "BuildNumber": "150",
+                            "Label": "WP8_CXE_GDR3",
+                            "MajorVersion": "8",
+                            "MinorVersion": "00",
+                            "ParentBranchBuild": "10517",
+                            "QFELevel": "10517",
+                            "TimeStamp": "20131007-1506",
                         }
                     }
                 },
             }
         )
-        split_build = extract_os_build(split)
-        self.assertEqual(split_build["build"], "10.0.10586.63")
-        self.assertEqual(split_build["build_tuple"], (10, 0, 10586, 63))
+        build = extract_os_build(gdr3)
+        self.assertEqual(build["build"], "8.0.10517.150")
+        self.assertEqual(build["build_tuple"], (8, 0, 10517, 150))
+        self.assertTrue(build["registry_key_found"])
+        self.assertEqual(build["registry_values"]["MinorVersion"], "00")
+        self.assertEqual(build["registry_values"]["Label"], "WP8_CXE_GDR3")
+
+        # Values observed in a real Lumia 930 WP8.1 SYSTEM hive.
+        wp81 = system_versions_hive("8.10.14219.341")
+        wp81_result = extract_os_build(wp81)
+        self.assertEqual(wp81_result["build"], "8.10.14219.341")
+        self.assertEqual(wp81_result["build_tuple"], (8, 10, 14219, 341))
+
+        # WP10/W10M uses the same SYSTEM\Versions layout.
+        wp10 = system_versions_hive("10.0.14393.953")
+        wp10_result = extract_os_build(wp10)
+        self.assertEqual(wp10_result["build"], "10.0.14393.953")
+        self.assertEqual(wp10_result["build_tuple"], (10, 0, 14393, 953))
+
+    def test_software_currentversion_is_not_os_build(self):
+        # Real firmware SOFTWARE hives contain stale WinPE 6.0.6001 metadata.
+        stale = software_hive("6.0.6001.16437")
+        result = extract_os_build(stale)
+        self.assertIsNone(result["build"])
+        self.assertFalse(result["registry_key_found"])
+        self.assertIn("missing registry key SYSTEM\\Versions", result["error"])
+
+        malformed = system_versions_hive(
+            "8.0.10517.150", extra={"ParentBranchBuild": "not-a-number"}
+        )
+        bad = extract_os_build(malformed)
+        self.assertIsNone(bad["build"])
+        self.assertIn("SYSTEM\\Versions", bad["error"])
+        self.assertIn("ParentBranchBuild", bad["error"])
 
     def test_profile_build_rules(self):
         icon = PROFILE_BY_NAME["icon"]
-        self.assertTrue(icon.matches_build((8, 0, 10512, 142))[0])
-        self.assertTrue(icon.matches_build((8, 0, 10512, 145))[0])
-        self.assertFalse(icon.matches_build((8, 10, 14219, 341))[0])
-        self.assertFalse(icon.matches_build((8, 0, 10211, 204))[0])
-        self.assertFalse(icon.matches_build(None)[0])
+        self.assertTrue(icon.matches_build((8, 0, 10521, 155))[0])
+        for rejected in (
+            (8, 0, 10512, 142),
+            (8, 0, 10512, 145),
+            (8, 0, 10517, 150),
+            (8, 0, 10501, 127),
+            (8, 0, 10211, 204),
+            (8, 10, 14219, 341),
+            None,
+        ):
+            self.assertFalse(icon.matches_build(rejected)[0], rejected)
+        lumia1520 = PROFILE_BY_NAME["lumia1520"]
+        self.assertTrue(lumia1520.matches_build((8, 0, 10517, 150))[0])
+        self.assertFalse(lumia1520.matches_build((8, 0, 10512, 142))[0])
+        self.assertFalse(lumia1520.matches_build((8, 0, 10521, 155))[0])
         mi4 = PROFILE_BY_NAME["mi4"]
         self.assertTrue(mi4.matches_build((10, 0, 10586, 63))[0])
         self.assertFalse(mi4.matches_build((10, 0, 10586, 62))[0])
+        self.assertEqual(mi4.expected_disk_size_bytes, 10737418240)
         lumia = PROFILE_BY_NAME["lumia930"]
         self.assertTrue(lumia.matches_build((8, 10, 14219, 341))[0])
 
@@ -108,7 +146,7 @@ class RegistryTests(unittest.TestCase):
             RegistryHive(b"not a hive")
         with self.assertRaises(RegistryError):
             RegistryHive(b"regf" + b"\0" * 5000)
-        valid = software_hive("8.0.10512.142")
+        valid = system_versions_hive("8.0.10521.155")
         with self.assertRaises(RegistryError):
             RegistryHive(valid[:len(valid) // 2])
 
@@ -126,12 +164,12 @@ class RegistryTests(unittest.TestCase):
                 "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721",
             )
 
-    def test_missing_software_key_reports_no_build(self):
+    def test_missing_versions_key_reports_no_build(self):
         raw = hive_bytes({"name": "ROOT", "subkeys": {"Other": {}}})
         result = extract_os_build(raw)
         self.assertIsNone(result["build"])
         self.assertFalse(result["registry_key_found"])
-        self.assertIn("missing registry key", result["error"])
+        self.assertIn("missing registry key SYSTEM\\Versions", result["error"])
 
 
 if __name__ == "__main__":
