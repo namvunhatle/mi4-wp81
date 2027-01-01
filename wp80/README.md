@@ -1,0 +1,85 @@
+# Windows Phone 8.0 GDR3 on Xiaomi Mi 4 LTE
+
+**Status — planning only.** The first milestone is a written decision on whether
+the Mi 4 boot drivers can run on a native WP8.0 kernel. No WP8.0 image exists yet.
+The root build and flash scripts still target [WP8.1](../README.md).
+
+Work on `port/wp80-gdr3` from WP8.1 baseline `791af83`. Target the same 16 GB
+`lte_ct` phone with Mi 4 Windows firmware as the original experiment.
+Keep the WP8.0 kernel, loader and userland together. A WP8.1 kernel with an
+older shell would be a different project.
+
+## 1. Identify the inputs
+
+Use the ignored `work-wp80/` directory at the repository root. From a fresh checkout
+run `mkdir -p work-wp80/inputs work-wp80/reports`. Keep firmware, extracted files,
+device backups and raw logs out of Git.
+
+| Input in work-wp80/inputs | Purpose | Acceptance check |
+|---|---|---|
+| mi4.ffu | Mi 4 hardware packages and firmware reference | W10M 10586.63, match the root README hash |
+| lumia930.ffu | Known working OS for comparison | WP8.1 8.10.14219.341, match the root README hash |
+| icon.ffu | Preferred OS donor, Lumia Icon RM-927 | Verify an 8.0 GDR3 build from the extracted OS, reject 8.1 |
+
+- [ ] Record original filenames, product codes, SHA-256 hashes and OS builds.
+- [ ] If an original Icon image is unavailable, evaluate an early
+      [Lumia 1520 GDR3 image](https://blogs.windows.com/devices/2013/11/01/15-reasons-youll-love-the-nokia-lumia-1520/)
+      as a separate donor. Never assume identical board devices.
+- [ ] Test the existing FFU readers on each input. Inventory GPT entries, EFIESP,
+      MainOS and Data. Review extraction issues even when tree.py exits successfully.
+
+[Update 3 added Snapdragon 800 and 1080p support](https://blogs.windows.com/windowsexperience/2013/10/14/announcing-our-third-windows-phone-8-update-plus-a-new-developer-preview-program/).
+This establishes a candidate platform. Mi 4 driver compatibility remains unknown.
+
+## 2. Decide whether a native boot is plausible
+
+**First implementation task** — add a read-only driver comparison tool under
+`wp80/` that accepts three extracted MainOS trees. Write one row per driver
+to `work-wp80/reports/drivers.csv` with the following fields.
+
+```
+driver,package,hardware_id,start_type,provider,missing_wp81,missing_wp80,kmdf_required,catalog,status,notes
+```
+
+- [ ] Reproduce the [WP8.1 findings](../docs/how-it-works.md) first. Account for
+      all 69 drivers and investigate the known qccdi8974.sys exception separately.
+      Explain any disagreement before interpreting WP8.0 results.
+- [ ] Resolve imports against the actual donor providers, including ordinals and
+      forwarded exports. Mark unparsed dependencies unknown. Check actual KMDF
+      versions, hardware IDs, service dependencies and catalog coverage separately.
+- [ ] Compare ACPI devices, SYSTEM driver registration and boot service order.
+      Check storage, interrupt, bus, clock and power dependencies first.
+- [ ] For each blocker, look for a matching signed GDR3 package and document
+      the hardware match. Do not assume a shared SoC guarantees a match.
+
+**Decision** — commit a sanitized summary listing viable packages, blockers and
+unknowns. Stop before image assembly if a boot-critical dependency is unresolved.
+Passing static checks alone cannot establish that a driver works on hardware.
+
+## 3. Assemble and validate offline
+
+- [ ] Add a separate WP8.0 build entry point with verified inputs and its own
+      output directory. Leave the WP8.1 hash checks and default build intact.
+- [ ] Review mkreg.py and mkmain.py against the donor's actual registry layout
+      and package ownership. Merge only selected packages with their catalogs.
+      Defer camera profiles, optional unlock settings and other WP8.1 tweaks.
+- [ ] Compare BCD references, partition IDs and sizes before adapting mkflash.py.
+      Its current sector constants and Data/DPP IDs are specific to the 8.1 build.
+- [ ] Preserve Mi 4 board firmware and battery provisioning. Verify the battery
+      file byte for byte. Check both GPTs, filesystem integrity, registry entries,
+      driver files, trust requirements and every proposed write range.
+- [ ] Reject writes to bootloader, TrustZone, RPM, PLAT, modem, PERSIST or
+      device-specific calibration data. Review any GPT or UEFI variable changes
+      separately. Recheck the original WP8.1 build for regressions.
+
+## 4. Test on hardware only after offline review
+
+- [ ] Confirm a verified full-device backup, a tested recovery path and a known
+      working image for this phone. Flashing can erase the entire device.
+- [ ] Record the image hash, last observed boot stage and recovery outcome per
+      attempt. Change one variable at a time.
+- [ ] Check loader → kernel → MainOS mount → display → setup → touch → Start.
+- [ ] Validate battery reporting, charging and thermal behavior before extended
+      testing. Then test USB/MTP, Wi-Fi, audio, sensors, Bluetooth, camera and calls.
+      Record untested features explicitly, including cellular service, which was
+      unconfirmed on the WP8.1 baseline.
