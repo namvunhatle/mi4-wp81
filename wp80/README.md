@@ -12,9 +12,12 @@ older shell would be a different project.
 **Implementation status — offline tools only.** The input inventory/extraction
 workflow is implemented and documented in [WORKFLOW.md](WORKFLOW.md). The phase
 2 import comparison is implemented in `compare_drivers.py`, with usage,
-column semantics and limitations in [ANALYZER.md](ANALYZER.md). Both currently
-cover synthetic fixtures; real-firmware validation, registry, KMDF and catalog
-checks remain open. No FFU inputs are present in this checkout.
+column semantics and limitations in [ANALYZER.md](ANALYZER.md). The offline
+ownership/registry/boot-dependency/KMDF/catalog/ACPI evidence readers are
+documented in [EVIDENCE.md](EVIDENCE.md), and the sanitized decision record is
+[COMPATIBILITY.md](COMPATIBILITY.md) (currently blocked: no FFU inputs are
+present in this checkout). All tooling currently covers synthetic fixtures;
+real-firmware validation and signature trust verification remain open.
 
 ## 1. Identify the inputs
 
@@ -64,6 +67,9 @@ driver,package,hardware_id,start_type,provider,missing_wp81,missing_wp80,kmdf_re
 **Decision** — commit a sanitized summary listing viable packages, blockers and
 unknowns. Stop before image assembly if a boot-critical dependency is unresolved.
 Passing static checks alone cannot establish that a driver works on hardware.
+The evidence readers and reproduction commands are in
+[EVIDENCE.md](EVIDENCE.md); the current sanitized decision record is
+[COMPATIBILITY.md](COMPATIBILITY.md) and is blocked pending real inputs.
 
 ## 3. Assemble and validate offline
 

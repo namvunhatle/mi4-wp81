@@ -41,12 +41,20 @@ def _vs_block(
     return bytes(body)
 
 
-def _version_blob(company: Optional[str], product: Optional[str]) -> bytes:
+def _version_blob(
+    company: Optional[str],
+    product: Optional[str],
+    extra_fields: Optional[Dict[str, str]] = None,
+) -> bytes:
     fields: List[Tuple[str, str]] = []
     if company is not None:
         fields.append(("CompanyName", company))
     if product is not None:
         fields.append(("ProductName", product))
+    if extra_fields:
+        for key in sorted(extra_fields):
+            if key not in ("CompanyName", "ProductName"):
+                fields.append((key, extra_fields[key]))
     string_blocks = []
     for key, value in fields:
         text = value.encode("utf-16le") + b"\0\0"
@@ -81,6 +89,7 @@ def build_pe(
     export_base: int = 1,
     company: Optional[str] = None,
     product: Optional[str] = None,
+    version_fields: Optional[Dict[str, str]] = None,
 ) -> bytes:
     """Build a PE image.
 
@@ -256,8 +265,8 @@ def build_pe(
     rdata_virtual_size = max(len(rdata), 1)
     rsrc_rva = _align(RDATA_RVA + rdata_virtual_size, 0x1000)
     rsrc_bytes = b""
-    if company is not None or product is not None:
-        blob = _version_blob(company, product)
+    if company is not None or product is not None or version_fields:
+        blob = _version_blob(company, product, version_fields)
         rsrc_bytes = _resource_section(rsrc_rva, blob)
         data_dirs[2] = (rsrc_rva, len(rsrc_bytes))
 

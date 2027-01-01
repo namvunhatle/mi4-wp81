@@ -67,6 +67,10 @@ class PEImage:
         self.export_ordinals: Dict[int, ExportEntry] = {}
         self.company: Optional[str] = None
         self.product: Optional[str] = None
+        self.version_info: Dict[str, str] = {}
+        self.file_version: Optional[str] = None
+        self.product_version: Optional[str] = None
+        self.fixed_file_version: Optional[str] = None
         self._parse()
 
     # -- low-level bounds-checked access ---------------------------------
@@ -426,10 +430,49 @@ class PEImage:
             # Missing or malformed version metadata does not invalidate the
             # import check; it only leaves the provider unknown.
             return
+        self.version_info = fields
         company = (fields.get("CompanyName") or "").strip()
         product = (fields.get("ProductName") or "").strip()
         self.company = company or None
         self.product = product or None
+        file_version = (fields.get("FileVersion") or "").strip()
+        product_version = (fields.get("ProductVersion") or "").strip()
+        self.file_version = file_version or None
+        self.product_version = product_version or None
+        try:
+            self.fixed_file_version = self._fixed_file_version(blob)
+        except (struct.error, ValueError, IndexError):
+            self.fixed_file_version = None
+
+    @staticmethod
+    def _fixed_file_version(blob: bytes) -> Optional[str]:
+        """Read VS_FIXEDFILEINFO.dwFileVersion from the root version block."""
+        if len(blob) < 6:
+            return None
+        length, value_length, _value_type = struct.unpack_from("<HHH", blob, 0)
+        if length > len(blob):
+            length = len(blob)
+        key_start = 6
+        cursor = key_start
+        while cursor + 2 <= length:
+            if blob[cursor : cursor + 2] == b"\0\0":
+                break
+            cursor += 2
+        else:
+            return None
+        value_start = (cursor + 2 + 3) & ~3
+        if value_length < 26 or value_start + 26 > len(blob):
+            return None
+        signature = struct.unpack_from("<I", blob, value_start)[0]
+        if signature != 0xFEEF04BD:
+            return None
+        version_ms, version_ls = struct.unpack_from(
+            "<II", blob, value_start + 8
+        )
+        return (
+            f"{version_ms >> 16}.{version_ms & 0xFFFF}."
+            f"{version_ls >> 16}.{version_ls & 0xFFFF}"
+        )
 
     def _extract_version_blob(self, base: int, size: int) -> Optional[bytes]:
         limit = base + size
