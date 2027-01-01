@@ -81,8 +81,8 @@ guard and battery provisioning byte check) is documented in
 ## 3. Assemble and validate offline
 
 - [x] Add separate WP8.0 preflight/guard tooling with its own output directory
-      and synthetic tests ([BUILD_GUARDS.md](BUILD_GUARDS.md)); image assembly
-      itself remains blocked pending validated real trees.
+      and synthetic tests ([BUILD_GUARDS.md](BUILD_GUARDS.md)) in `cbabac8`;
+      image assembly itself remains blocked pending validated real trees.
 - [ ] Complete the separate WP8.0 build entry point once verified inputs and
       compatibility evidence exist; leave WP8.1 hash checks/default build intact.
 - [ ] Review mkreg.py and mkmain.py against the donor's actual registry layout

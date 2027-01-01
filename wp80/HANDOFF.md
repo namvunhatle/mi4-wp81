@@ -8,14 +8,17 @@ kernel and userland together. Preserve the working WP8.1 path on `main`.
 comparison (11 synthetic tests). Commit `f2e02a2` implemented the read-only
 input inventory and reproducible extraction workflow in
 [WORKFLOW.md](WORKFLOW.md). Commit `9b22cb8` implemented the offline evidence
-readers and report in [EVIDENCE.md](EVIDENCE.md); all 50 WP8.0 synthetic tests
-pass. No FFUs were present in the workspace: `work-wp80/inputs` is empty, so
-every real input remains missing/unverified and local
-`work-wp80/reports/inputs.json` / `extractions.json` record all four profiles
-missing. Real compatibility, boot and hardware remain unverified. There is no
-WP8.0 image. The root build and flash scripts are WP8.1 only.
+readers and report in [EVIDENCE.md](EVIDENCE.md). Commit `cbabac8` added the
+phase 3 offline guards/preflight in [BUILD_GUARDS.md](BUILD_GUARDS.md); all 59
+WP8.0 synthetic tests pass. No FFUs were present in the workspace:
+`work-wp80/inputs` is empty, so every real input remains missing/unverified
+and the ignored local manifests `work-wp80/reports/inputs.json`,
+`work-wp80/reports/extractions.json` and `work-wp80/build/preflight.json`
+record the blockers (all trees missing; preflight status `blocked`). Real
+compatibility, boot and hardware remain unverified. There is no WP8.0 image.
+The root build and flash scripts are WP8.1 only.
 
-Milestone 1/2 commands now runnable:
+Runnable commands:
 
 ```sh
 python3 wp80/input_inventory.py --inputs work-wp80/inputs --reports work-wp80/reports
@@ -24,25 +27,33 @@ python3 wp80/compare_drivers.py --mi4 work-wp80/t10 --wp81 work-wp80/t81 \
   --wp80 work-wp80/t80 --out work-wp80/reports/drivers.csv
 python3 wp80/evidence_report.py --mi4 work-wp80/t10 --wp81 work-wp80/t81 \
   --wp80 work-wp80/t80 --out work-wp80/reports/evidence.json
+python3 wp80/build_preflight.py --mi4 work-wp80/t10 --wp81 work-wp80/t81 \
+  --wp80 work-wp80/t80 --out-dir work-wp80/build --compatibility-reviewed
 python3 -m unittest discover -s wp80/tests
 ```
 
-Completed offline readers: catalog hash evidence (explicitly not signature
-verification), driver/HAL/boot-DLL inventory, kernel-only vs full import
-control, active-control-set/service/dependency/boot-order/DriverDatabase/
-device-ID comparison, KMDF framework version evidence, catalog coverage and
-optional ACPI table/device comparison. [COMPATIBILITY.md](COMPATIBILITY.md)
-is the sanitized decision record and is explicitly **BLOCKED** pending real
-FFUs; no fabricated results, counts or package choices are recorded.
+Completed offline readers/guards: input inventory/extraction with build
+metadata verification; catalog hash evidence (explicitly not signature
+verification); driver/HAL/boot-DLL inventory; kernel-only vs full import
+control; active-control-set/service/dependency/boot-order/DriverDatabase/
+device-ID comparison; KMDF framework version evidence; catalog coverage;
+optional ACPI table/device comparison; GPT/both-copy and protected-partition
+write-range guard; battery provisioning byte comparison; separate WP8.0
+preflight entry point under `work-wp80/build` that never assembles or flashes
+an image. [COMPATIBILITY.md](COMPATIBILITY.md) is the sanitized decision
+record and is explicitly **BLOCKED** pending real FFUs; no fabricated results,
+counts or package choices are recorded.
 
-**Next deliverable.** Continue feasible phase 3 offline guard tooling (write
-range/protected-partition guard, GPT/both-copy validation, battery
-provisioning byte comparison and WP8.0 build preflight under a separate output
-directory) with synthetic tests. Real image assembly remains blocked until
-validated Mi 4/WP8.1/WP8.0 trees exist and the compatibility decision is
-reviewed. If real ROMs arrive, run the inventory/extraction commands first and
-reconcile the documented 69-driver WP8.1 control without hard-coding counts.
-Do not rebuild the import analyzer.
+**Genuine blocker / next runnable task.** Offline tooling is complete for the
+currently available empty-input workspace. Real phase 2 measurements, actual
+WP8.0 registry/image assembly, BCD/filesystem validation and WP8.1 regression
+builds require the missing ROMs (`mi4.ffu`, `lumia930.ffu`, `icon.ffu` or a
+separate `lumia1520.ffu`) and phase 3 schema review. When ROMs arrive, run the
+inventory/extraction commands, then `compare_drivers.py` and
+`evidence_report.py`, reconcile the documented 69-driver WP8.1 control without
+hard-coding counts, complete the compatibility decision, and only then adapt
+the image builder. Hardware work remains a separate explicitly authorized
+session; never flash the device without approval.
 
 ## 0. Resume safely
 
